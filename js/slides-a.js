@@ -123,9 +123,60 @@ function lineBall(ball, P, trim) { // the small ball that draws the form line
   ball.a.TRANSLATION_X = x; ball.a.TRANSLATION_Y = y;
 }
 
+// The scene was drawn as a throw and a drop. Better seasons hold on to it: 'catch' is clean, 'bobble' takes
+// two tries. Both end with a spike, which sets off the blast the drop would have. Everything up to the
+// moment the ball reaches his hands stays as designed.
+const HANDS = 2.3, HIT = 3.38; const ARM = 49.4, FORE = 54.6; // upper arm, then elbow to glove
+function holdOn(S, mode) {
+  const man = S.one('Player'); const ball = S.in(S.one('Field scene')).one('Football'); if (!man?.a?.TRANSLATION_Y || !ball?.a?.TRANSLATION_X) return;
+  const M = S.in(man); const ease = (u) => { const v = Math.min(1, Math.max(0, u)); return v * v * (3 - 2 * v); }; const mix = (a, b, u) => [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u];
+  const cut = (K, t) => [...K.filter((k) => k[0] < t), [t, valueAt(K, t), 0]];
+  // he lands as before, then stands up instead of slumping
+  const LAND = 2.733; const stand = (K) => { const rest = K[0][1]; return [...cut(K, LAND), [LAND + 0.22, rest, 3]]; };
+  man.a.TRANSLATION_Y = [...stand(man.a.TRANSLATION_Y), [HIT - 0.12, 6, 0], [HIT, 16, 2], [HIT + 0.2, 6, 3]];
+  for (const n of ['Left thigh', 'Left shin', 'Right thigh', 'Right shin']) { const L = M.one(n); if (L?.a?.ROTATION) L.a.ROTATION = stand(L.a.ROTATION); }
+  for (const n of ['Torso', 'Head']) { const L = M.one(n); for (const k in L?.a || {}) L.a[k] = [...cut(L.a[k], HANDS), [HANDS + 0.2, 0, 3]]; }
+  const ty = (t) => valueAt(man.a.TRANSLATION_Y, t); const home = [ball.b[0] + 48, ball.b[1] + 48]; const ground = [321, 664];
+  // where the ball is
+  const got = mode === 'catch' ? HANDS : 2.84; const wind = mode === 'catch' ? 2.9 : 2.96, go = 3.2; const chest = (t) => [205, 524 + ty(t)]; const cocked = (t) => [281, 362 + ty(t)];
+  const at = (t) => {
+    if (t < got) { const u = (t - HANDS) / (got - HANDS); const b = chest(got); return [home[0] + (b[0] - home[0]) * u + 46 * Math.sin(Math.PI * u), home[1] + (b[1] - home[1]) * u - 150 * u * (1 - u)]; } // off his fingers, up, and down again
+    if (t < wind) return mode === 'catch' ? mix([home[0], home[1] + 122 + ty(t)], chest(t), ease((t - got - 0.06) / 0.42)) : chest(t);
+    if (t < go) return mix(chest(t), cocked(t), ease((t - wind) / (go - wind - 0.04))); if (t < HIT) return mix(cocked(go), ground, ((t - go) / (HIT - go)) ** 1.25);
+    const u = Math.min(1, (t - HIT) / 0.3); return [ground[0], ground[1] - 46 * Math.sin(Math.PI * u)];
+  };
+  // where his gloves are
+  const rest = (side, t) => [side < 0 ? 86 : 324, 534 + ty(t)]; const swing = (t) => { const u = ease((t - go) / 0.2); const p = mix([281, 376 + ty(t)], [312, 548 + ty(t)], u); return [p[0] + 46 * Math.sin(Math.PI * u), p[1]]; };
+  const hand = (side, t) => {
+    const b = at(Math.min(t, go)); const hold = [b[0] + side * 25, b[1] + (t < got + 0.1 ? 21 : 8)];
+    if (t < wind) return mode === 'bobble' && t < got ? mix(hold, [b[0] + side * (25 + 34 * Math.sin((Math.PI * (t - HANDS)) / (got - HANDS))), b[1] + 26], 1) : hold;
+    if (side < 0) return mix(hold, rest(side, t), ease((t - wind) / 0.2)); if (t < go) return mix(hold, [b[0], b[1] + 14], ease((t - wind) / 0.12)); return mix(swing(t), rest(side, t), ease((t - HIT - 0.02) / 0.2));
+  };
+  for (const [side, name] of [[-1, 'Left'], [1, 'Right']]) {
+    const up = M.one(`${name} arm`), low = M.one(`${name} forearm`); if (!up?.a?.ROTATION || !low?.a?.ROTATION) continue; const A = cut(up.a.ROTATION, HANDS), B = cut(low.a.ROTATION, HANDS); let pa = 0, pb = B[B.length - 1][1];
+    const near = (v, p) => v + 360 * Math.round((p - v) / 360); const deg = 180 / Math.PI;
+    const pose = [];
+    for (let t = HANDS + 1 / 60; t <= 4.35; t += 1 / 60) {
+      const h = hand(side, t); const dx = h[0] - 205 - side * 45.5, dy = h[1] - 474.2 - ty(t); const D = Math.min(ARM + FORE - 0.5, Math.max(12, Math.hypot(dx, dy))); const th = Math.atan2(dx, dy);
+      const al = Math.acos(Math.min(1, Math.max(-1, (ARM * ARM + D * D - FORE * FORE) / (2 * ARM * D)))); const a = [th - al, th + al].sort((x, y) => side * (Math.sin(y) - Math.sin(x)))[0]; // elbows point outwards
+      pose.push({ t, dx, dy, a: near(a * deg, side * 90) });
+    }
+    // the elbow swings round the outside when the hands pass the shoulders, so it never jumps
+    pose.forEach((q, n) => {
+      const w = Math.min(6, n, pose.length - 1 - n); pa = mean(pose.slice(n - w, n + w + 1).map((x) => x.a)); const r = pa / deg;
+      pb = near(Math.atan2(q.dx - ARM * Math.sin(r), q.dy - ARM * Math.cos(r)) * deg - pa, pb); A.push([q.t, pa, 0]); B.push([q.t, pb, 0]);
+    });
+    up.a.ROTATION = A; low.a.ROTATION = B;
+  }
+  const X = cut(ball.a.TRANSLATION_X, HANDS), Y = cut(ball.a.TRANSLATION_Y, HANDS); for (let t = HANDS + 1 / 60; t <= 4.35; t += 1 / 60) { const p = at(t); X.push([t, p[0] - home[0], 0]); Y.push([t, p[1] - home[1], 0]); } ball.a.TRANSLATION_X = X; ball.a.TRANSLATION_Y = Y;
+  const nose = ball.k.find((k) => k.n === 'Nose direction'); if (nose?.a?.ROTATION) { const R = cut(nose.a.ROTATION, HANDS); const r = R[R.length - 1][1]; const flip = mode === 'bobble' ? r - 360 : r; nose.a.ROTATION = [...R, [got + 0.01, flip, 0], [go, flip, 0], [HIT, flip + 130, 0], [HIT + 0.3, flip + 300, 0]]; }
+  for (const n of ['Seam (far side)', 'Laces (roll)']) { const L = S.in(ball).one(n); for (const k in L?.a || {}) L.a[k] = cut(L.a[k], got); }
+}
+
 const FORM = { id: '4.1', bind(S, F) {
-  const { T, M } = F; const n = F.tws.length; const top = T.avgRank <= M.n * 0.36, low = T.avgRank >= M.n * 0.6; const beat = F.reg.filter((t) => t.pts > t.median).length;
-  S.text('Headline', top ? 'Barely\ndropped one' : low ? 'Dropped\nthe ball' : 'Caught some,\ndropped some', { max: 342 });
+  const { T, M } = F; const n = F.tws.length; const beat = F.reg.filter((t) => t.pts > t.median).length; const top = T.avgRank <= M.n * 0.36 || beat >= F.reg.length * 0.7, low = !top && T.avgRank >= M.n * 0.6;
+  S.text('Headline', top ? 'Great\nhands' : low ? 'Dropped\nthe ball' : 'Caught some,\ndropped some', { max: 342 });
+  if (!low) holdOn(S, top ? 'catch' : 'bobble');
   const { lo, step, hi, steps, X, Y } = formScale(F);
   const grid = S.one('Grid'); if (grid) { const g = grid.k[0]; grid.k = Array.from({ length: steps + 1 }, (_, i) => ({ ...clone(g), b: [40, Y(lo + i * step), 332, 0] })); }
   const sc = S.all(/^Scale \d+/); const host = sc[0] && S.parent(sc[0]);
