@@ -1,5 +1,5 @@
 // Slide fills, part 3: The Manager, Your Draft and Your Players.
-import { clone, photoUrl, broken, shift, barWidth, follow, word, ord, pl, f1, f0, up, setText } from './bindkit.js';
+import { clone, photoUrl, broken, shift, barWidth, follow, word, ord, pl, f1, f0, up, setText, rect } from './bindkit.js';
 import { maxBy } from './model.js';
 
 /** Show one player everywhere inside a scope: the photo and, where there's a guess, the silhouette. */
@@ -175,11 +175,18 @@ const ENEMY = { id: '8.5', when: (F) => !!F.A.publicEnemy, bind(S, F) {
 } };
 
 // ------------------------------------------------------------------ your type
-const TYPE = { 'Pocket passer': 'QBS WHO STAY HOME AND THROW', 'Dual-threat QB': 'QBS WHO WOULD RATHER RUN', 'High floor': 'PLAYERS WHO RARELY LET YOU DOWN', 'High ceiling': 'PLAYERS WITH 24+ POINT GAMES IN THEM', 'Possession WR': 'RECEIVERS WHO CATCH EVERYTHING SHORT', 'All-purpose WR': 'RECEIVERS WHO DO A BIT OF EVERYTHING', 'Receiving RB': 'RUNNING BACKS WHO CATCH', 'Goal-line RB': 'RUNNING BACKS WHO LIVE NEAR THE END ZONE', 'Traditional rusher': 'RUNNING BACKS WHO JUST RUN', 'Receiving TE': 'TIGHT ENDS WHO CATCH' };
-const types = (F) => Object.entries(F.prof.typeShare || {}).filter(([, v]) => v > 0.005).sort((a, b) => b[1] - a[1]);
+const TYPE = { 'Pocket passer': 'QBS WHO STAY HOME AND THROW', 'Dual-threat QB': 'QBS WHO WOULD RATHER RUN', 'High floor': 'PLAYERS WHO RARELY LET YOU DOWN', 'High ceiling': 'PLAYERS WITH 24+ POINT GAMES IN THEM', 'Possession WR': 'RECEIVERS WHO CATCH EVERYTHING SHORT', 'All-purpose WR': 'RECEIVERS WHO DO A BIT OF EVERYTHING', 'Receiving RB': 'RUNNING BACKS WHO CATCH', 'Goal-line RB': 'RUNNING BACKS WHO LIVE NEAR THE END ZONE', 'Traditional rusher': 'RUNNING BACKS WHO JUST RUN', 'Receiving TE': 'TIGHT ENDS WHO CATCH', 'Deep threat WR': 'RECEIVERS WHO JUST RUN FAR', 'YAC merchant': 'RECEIVERS WHO KEEP RUNNING AFTER THE CATCH' };
+// Good players of any kind have big games, so going by share alone makes nearly everyone "High ceiling".
+// The answer is the type this team leans on most compared with the rest of the league; it goes first.
+const usual = (F, k) => F.M.rids.reduce((a, r) => a + (F.C.prof[r].typeShare?.[k] || 0), 0) / F.M.rids.length;
+const types = (F) => {
+  const t = Object.entries(F.prof.typeShare || {}).filter(([, v]) => v > 0.005).map(([k, v]) => [k, v, usual(F, k)]).sort((a, b) => b[1] - a[1]);
+  const lead = [...t].sort((a, b) => b[1] - b[2] - (a[1] - a[2]))[0]; return lead ? [lead, ...t.filter((x) => x !== lead)] : t;
+};
 const KIND = { id: '8.6', when: (F) => types(F).length >= 3, bind(S, F) {
-  const t = types(F); S.text('Answer', t[0][0], { max: 346 }); S.text('Fact', TYPE[t[0][0]] || 'YOU KEEP COMING BACK TO THEM');
-  S.all(/^Type · /).forEach((r, i) => { const x = t[i]; if (!x) { S.drop(r); return; } S.in(r, (R) => { R.text('Name', x[0], { max: 118 }); barWidth(R.one('Bar'), (150 * x[1]) / t[0][1]); R.text('Share', `${Math.round(x[1] * 100)}%`); }); });
+  const t = types(F); const shown = t.slice(0, 5); const k = 170 / Math.max(...shown.flatMap((x) => [x[1], x[2]])); S.text('Answer', t[0][0], { max: 346 }); S.text('Fact', TYPE[t[0][0]] || 'YOU KEEP COMING BACK TO THEM');
+  S.all(/^Type · /).forEach((r, i) => { const x = t[i]; if (!x) { S.drop(r); return; } S.in(r, (R) => { R.text('Name', x[0], { max: 118 }); barWidth(R.one('Bar'), k * x[1]); R.text('Share', `${Math.round(x[1] * 100)}%`); }); r.k.push(rect('League average', 124 + k * x[2] - 1.5, 1, 3, 28, '$ink')); });
+  S.text('Note', 'Share of your starting points. Line: league average.');
   spins(S, /^Spin \d+$/, ['Pocket passer', 'High floor', 'Receiving RB', 'All-purpose WR', 'Goal-line RB', 'Receiving TE'], t[0][0]);
 } };
 
