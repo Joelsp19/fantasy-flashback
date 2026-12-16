@@ -21,12 +21,17 @@ export function buildFacts(C, rid, plays = null) {
   F.two = (p) => M.name(p).replace(/^(\S+) /, '$1\n');
   // ----- shared numbers
   F.tws = M.weeks.map((w) => M.tw[rid][w]).filter(Boolean); F.reg = F.tws.filter((t) => !t.isPlayoff);
+  F.kind = M.kind; F.solo = !F.kind.h2h;
+  const low = (w) => Math.min(...M.rids.filter((r) => r !== rid && M.tw[r][w]).map((r) => M.tw[r][w].pts)); // the score to stay above
+  if (F.solo) F.reg.forEach((t) => { t.edge = t.pts - (M.chopped ? low(t.week) : t.median); if (!Number.isFinite(t.edge)) t.edge = 0; });
+  if (M.chopped) F.chop = { out: M.outWeek[rid] ?? null, weeks: F.tws.length - (M.outWeek[rid] ? 1 : 0), left: M.rids.filter((r) => M.outWeek[r] == null).length };
   F.N = M.playoffTeamsN; F.R = M.records[rid]; F.lastReg = M.pws < 99 ? M.pws - 1 : Math.max(...M.regWeeks);
   F.in = M.playoffTeams.has(rid); F.champ = M.champion === rid;
   F.regDone = !F.live || Math.max(...M.weeks) >= F.lastReg;
   F.rank = (f, asc = false) => rankOf(M.rids.map((r) => f(C.all[r], r)), f(T, rid), asc);
   const games = (x) => x.W + x.L + x.T;
-  const bubble = M.stand[F.N - 1]; F.line = bubble ? { ...bubble } : null;
+  if (F.chop) F.regDone = !F.live || F.chop.left <= 1 || F.chop.out != null;
+  const bubble = F.solo ? null : M.stand[F.N - 1]; F.line = bubble ? { ...bubble } : null;
   F.gapWins = F.line ? (F.line.W + F.line.T / 2) - (F.R.W + F.R.T / 2) : 0; // >0: wins short of the last team in
   const firstOut = M.stand[F.N]; F.clear = firstOut ? (F.R.W + F.R.T / 2) - (firstOut.W + firstOut.T / 2) : 0;
   const lgAvg = mean(M.rids.flatMap((r) => M.regWeeks.filter((w) => M.tw[r][w]).map((w) => M.tw[r][w].pts)));
@@ -124,28 +129,38 @@ function trophies(F) {
   const lowWin = (r) => minBy(M.weeks.map((w) => M.tw[r][w]).filter((t) => t?.result === 'W'), (t) => t.pts);
   const steal = (r) => maxBy((C.L.draftValues || []).filter((p) => p.rid === r && p.round >= 3), (p) => p.value);
   const top = (r, x) => (x ? 'TOP' : 'A');
+  const K = M.kind; const out = (r) => M.outWeek[r]; const lasted = (r) => M.weeks.filter((w) => M.tw[r][w]).length - (out(r) ? 1 : 0);
+  const edges = (r) => M.weeks.filter((w) => M.tw[r][w] && w !== out(r)).map((w) => M.tw[r][w].pts - Math.min(...M.rids.filter((o) => o !== r && M.tw[o][w]).map((o) => M.tw[o][w].pts))).filter(Number.isFinite);
+  const shave = (r) => { const e = edges(r).filter((x) => x > 0); return e.length ? Math.min(...e) : null; }; const lives = (r) => edges(r).filter((x) => x < 0).length;
+  const CHOP = [
+    { art: 'stopwatch', name: 'Close Shave', v: (r) => (shave(r) != null ? -shave(r) : null), why: (r) => `SURVIVED BY ${f1(shave(r))}`, joke: (r) => [`${f1(shave(r))} points from the chop.\nYou felt the breeze.`, 'STILL COUNTS'] },
+    { art: 'chute', name: 'Early Exit', v: (r) => (out(r) ? -out(r) : null), why: (r) => `OUT IN WEEK ${out(r)}`, joke: (r) => [`Gone in week ${out(r)}.\nThink of the free Sundays.`, 'SOMEBODY HAD TO'] },
+    { art: 'moon', name: 'Nine Lives', v: (r) => lives(r) || null, why: (r) => `LOWEST SCORE ${lives(r)}×, NOT CHOPPED`, joke: (r) => [`Lowest score ${lives(r) === 1 ? 'once' : `${lives(r)} times`}.\nNobody came for you.`, 'EIGHT TO GO'] },
+    { art: 'star', name: 'Heavyweight', v: (r) => A[r].weeklyWins || null, why: (r) => `TOP SCORE ${A[r].weeklyWins}×`, joke: (r) => [`Top score in ${A[r].weeklyWins === 1 ? 'a week' : `${A[r].weeklyWins} weeks`}.\nNever in danger.`, 'THE ONE THEY FEARED'] },
+  ];
   const AW = [
-    { art: 'cup', name: M.champion != null ? 'The Champ' : 'Front-Runner', v: (r) => (M.champion != null ? (r === M.champion ? 99 : null) : M.stand[0].rid === r ? 99 : null), why: (r) => `${rec(M.records[r])}, ${M.champion != null ? 'WON IT ALL' : 'IN FIRST'}`, joke: ['The whole thing.\nAll of it. Yours.', 'BRING THIS UP FOREVER'] },
+    { art: 'cup', name: M.champion != null ? 'The Champ' : 'Front-Runner', v: (r) => (M.champion != null ? (r === M.champion ? 99 : null) : (K.h2h ? M.stand[0].rid === r : M.place[r] === 1) ? 99 : null), why: (r) => K.chopped ? (M.champion != null ? 'LAST ONE STANDING' : `${lasted(r)} WEEKS, STILL ALIVE`) : !K.h2h ? `${f0(A[r].PFall)} POINTS` : `${rec(M.records[r])}, ${M.champion != null ? 'WON IT ALL' : 'IN FIRST'}`, joke: M.champion != null ? ['The whole thing.\nAll of it. Yours.', 'BRING THIS UP FOREVER'] : ['First place.\nDon’t look down.', 'NOTHING IS WON YET'] },
     { art: 'rocket', name: 'Liftoff', v: (r) => best(r)?.pts, why: (r, t) => `${f1(best(r).pts)}, ${t ? 'BEST WEEK' : `WEEK ${best(r).week}`}`, joke: (r) => [`${f1(best(r).pts)} points in week ${best(r).week}.\nHouston, no problem.`, 'PEAKED AND KNOWS IT'] },
     { art: 'gem', name: 'Draft Heist', v: (r) => steal(r)?.value, why: (r) => `PICK ${steal(r).pick}, ${ord(steal(r).ptsRank).toUpperCase()} IN POINTS`, joke: (r) => [`${M.name(steal(r).pid)} at pick ${steal(r).pick}.\nShould be illegal.`, 'THE DRAFT WAS NEVER THE PROBLEM'] },
     { art: 'cart', name: 'Shopaholic', v: (r) => (A[r].waiverCount > 2 ? A[r].waiverCount : null), why: (r) => `${A[r].waiverCount} PICKUPS`, joke: (r) => [`${A[r].waiverCount} pickups.\nThe waiver wire knows your name.`, 'ADD TO CART. EVERY WEEK.'] },
-    { art: 'star', name: 'Overachiever', v: (r) => (A[r].projBeat ? A[r].projBeat : null), why: (r) => `BEAT PROJECTIONS ${Math.round(A[r].projBeat * M.weeks.filter((w) => M.tw[r][w]?.projected > 0).length)}×`, joke: ['The projections\nkept doubting you.', 'PROVE THEM WRONG. REPEAT.'] },
+    { art: 'star', name: 'Overachiever', v: (r) => (A[r].projBeat && K.proj !== false ? A[r].projBeat : null), why: (r) => `BEAT PROJECTIONS ${Math.round(A[r].projBeat * M.weeks.filter((w) => M.tw[r][w]?.projected > 0).length)}×`, joke: ['The projections\nkept doubting you.', 'PROVE THEM WRONG. REPEAT.'] },
     { art: 'stopwatch', name: 'Nail-Biter', v: (r) => (A[r].clutch.games > 1 ? A[r].clutch.games : null), why: (r) => `${A[r].clutch.games} GAMES WITHIN 10`, joke: (r) => [`${A[r].clutch.games} games decided\nby less than 10.`, 'PLEASE SEE A DOCTOR'] },
-    { art: 'clover', name: 'Pure Luck', v: (r) => (A[r].luck > 0.2 ? A[r].luck : null), why: (r) => `+${f1(A[r].luck)} WINS FROM LUCK`, joke: (r) => [`${f1(A[r].luck)} wins you\ndidn’t really earn.`, 'A WIN IS A WIN'] },
+    { art: 'clover', name: 'Pure Luck', v: (r) => (K.h2h && A[r].luck > 0.2 ? A[r].luck : null), why: (r) => `+${f1(A[r].luck)} WINS FROM LUCK`, joke: (r) => [`${f1(A[r].luck)} wins you\ndidn’t really earn.`, 'A WIN IS A WIN'] },
     { art: 'bottle', name: 'The Daycare', v: (r) => (C.prof[r].avgAge ? -C.prof[r].avgAge : null), why: (r) => `AVERAGE AGE ${f1(C.prof[r].avgAge)}`, joke: (r) => [`Average age ${f1(C.prof[r].avgAge)}.\nSnack time is at three.`, 'THEY GROW UP SO FAST'] },
     { art: 'boomerang', name: 'The Boomerang', v: (r) => F.boomer(r)?.size, why: (r) => `${F.last(F.boomer(r).pid)}, TWICE`.toUpperCase(), joke: (r) => { const b = F.boomer(r); return [b.trade ? `${b.wasTrade ? 'Traded' : 'Cut'} ${M.name(b.pid)}.\nTraded for him ${b.days} days later.` : `Cut ${M.name(b.pid)}.\nPicked him up ${b.days} days later.`, 'HE ALWAYS COMES BACK']; } },
-    { art: 'glove', name: 'Hardest Road', v: (r) => A[r].avgOppPts, why: (r, t) => (t ? 'TOUGHEST OPPONENTS' : `FACED ${f1(A[r].avgOppPts)} A WEEK`), joke: (r) => [`Everyone saved their\nbest week for you.`, `${f1(A[r].avgOppPts)} POINTS AGAINST, EVERY WEEK`] },
+    { art: 'glove', name: 'Hardest Road', v: (r) => A[r].avgOppPts || null, why: (r, t) => (t ? 'TOUGHEST OPPONENTS' : `FACED ${f1(A[r].avgOppPts)} A WEEK`), joke: (r) => [`Everyone saved their\nbest week for you.`, `${f1(A[r].avgOppPts)} POINTS AGAINST, EVERY WEEK`] },
     { art: 'chute', name: 'Soft Landing', v: (r) => (lowWin(r) ? -lowWin(r).pts : null), why: (r) => `WON WITH ${f1(lowWin(r).pts)}`, joke: (r) => [`${f1(lowWin(r).pts)} points.\nAnd you still won.`, 'NOT HOW. HOW MANY.'] },
     { art: 'moon', name: 'Monday Miracle', v: (r) => maxBy(A[r].mnf || [], (m) => m.deficit)?.deficit, why: (r) => `DOWN ${f1(maxBy(A[r].mnf, (m) => m.deficit).deficit)}, STILL WON`, joke: (r) => [`Down ${f1(maxBy(A[r].mnf, (m) => m.deficit).deficit)} on Monday.\nNever in doubt.`, 'NEVER TURN OFF THE GAME'] },
     // spares for bigger leagues, or when nobody qualifies for one of the above
     { art: 'glove', name: 'Heartbreaker', spare: 1, v: (r) => A[r].clutch.L || null, why: (r) => `${A[r].clutch.L} LOSSES WITHIN 10`, joke: (r) => [`${A[r].clutch.L} losses by less than 10.\nWe’re so sorry.`, 'SO CLOSE. SO OFTEN.'] },
-    { art: 'clover', name: 'Robbed', spare: 1, v: (r) => (A[r].luck < -0.2 ? -A[r].luck : null), why: (r) => `−${f1(-A[r].luck)} WINS FROM LUCK`, joke: (r) => [`You were owed\n${f1(-A[r].luck)} more wins.`, 'THE SCHEDULE HAS A GRUDGE'] },
-    { art: 'cart', name: 'Bench Hoarder', spare: 1, v: (r) => A[r].leftBehind, why: (r) => `${f0(A[r].leftBehind)} LEFT ON THE BENCH`, joke: (r) => [`${f0(A[r].leftBehind)} points,\nsafe on your bench.`, 'JUST IN CASE'] },
+    { art: 'clover', name: 'Robbed', spare: 1, v: (r) => (K.h2h && A[r].luck < -0.2 ? -A[r].luck : null), why: (r) => `−${f1(-A[r].luck)} WINS FROM LUCK`, joke: (r) => [`You were owed\n${f1(-A[r].luck)} more wins.`, 'THE SCHEDULE HAS A GRUDGE'] },
+    { art: 'cart', name: 'Bench Hoarder', spare: 1, v: (r) => (K.lineups ? A[r].leftBehind : null), why: (r) => `${f0(A[r].leftBehind)} LEFT ON THE BENCH`, joke: (r) => [`${f0(A[r].leftBehind)} points,\nsafe on your bench.`, 'JUST IN CASE'] },
     { art: 'star', name: 'Old Reliable', spare: 1, v: (r) => -A[r].cv, why: (r) => `${f1(A[r].mean)} A WEEK, STEADY`, joke: ['Same score every week.\nOddly soothing.', 'YOU COULD SET A WATCH'] },
     { art: 'bottle', name: 'Field Hospital', spare: 1, v: (r) => F.inj.team[r].weeks || null, why: (r) => `${F.inj.team[r].weeks} WEEKS LOST HURT`, joke: (r) => [`${F.inj.team[r].weeks} weeks lost\nto injuries.`, 'GET WELL SOON, EVERYONE'] },
     { art: 'gem', name: 'Deal Maker', spare: 1, v: (r) => A[r].tradeDetails.length || null, why: (r) => `${A[r].tradeDetails.length} TRADE${A[r].tradeDetails.length === 1 ? '' : 'S'}`, joke: ['Always one text away\nfrom a deal.', 'WHO’S AVAILABLE?'] },
-    { art: 'chute', name: 'Safe Hands', spare: 1, v: (r) => (C.prof[r].football ? -C.prof[r].football.rec_drop : null), why: (r) => `JUST ${f0(C.prof[r].football.rec_drop)} DROPS`, joke: ['Your receivers\nactually catch it.', 'RARE. CHERISH IT.'] },
+    { art: 'chute', name: 'Safe Hands', spare: 1, v: (r) => (C.prof[r].football && K.usual ? -C.prof[r].football.rec_drop : null), why: (r) => `JUST ${f0(C.prof[r].football.rec_drop)} DROPS`, joke: ['Your receivers\nactually catch it.', 'RARE. CHERISH IT.'] },
     { art: 'stopwatch', name: 'Deep Roster', spare: 1, v: (r) => A[r].uniqueStarters, why: (r) => `${A[r].uniqueStarters} DIFFERENT STARTERS`, joke: (r) => [`${A[r].uniqueStarters} different starters.\nEveryone gets a turn.`, 'NEXT MAN UP'] },
+    ...(K.chopped ? CHOP : []),
   ];
   const value = AW.map((a) => Object.fromEntries(M.rids.map((r) => { let v = null; try { v = a.v(r) ?? null; } catch { v = null; } return [r, Number.isNaN(v) ? null : v]; })));
   const score = (ai, r) => { const v = value[ai][r]; if (v == null) return -50; const rank = 1 + M.rids.filter((o) => value[ai][o] != null && value[ai][o] > v).length; return (ai === 0 ? 200 : AW[ai].art === 'boomerang' ? 5 : 0) + (rank === 1 ? 14 : 0) + 12 * (1 - (rank - 1) / n) - (AW[ai].spare ? 10 : 0); };
@@ -154,5 +169,5 @@ function trophies(F) {
   for (const r of M.rids) { const next = new Map(); for (const [mask, st] of states) for (let i = 0; i < AW.length; i++) { if (mask & (1 << i)) continue; const s = st.s + score(i, r); const k = mask | (1 << i); const q = next.get(k); if (!q || s > q.s) next.set(k, { s, pick: [...st.pick, i] }); } states = new Map([...next].sort((a, b) => b[1].s - a[1].s).slice(0, 6000)); }
   const bestPick = [...states.values()].sort((a, b) => b.s - a.s)[0].pick;
   return M.rids.map((r, i) => { const a = AW[bestPick[i]]; const ok = value[bestPick[i]][r] != null; const t = M.rids.every((o) => (value[bestPick[i]][o] ?? -Infinity) <= (value[bestPick[i]][r] ?? -Infinity));
-    const j = ok ? (typeof a.joke === 'function' ? a.joke(r) : a.joke) : ['Showed up.\nEvery single week.', 'THAT COUNTS FOR SOMETHING']; return { rid: r, art: a.art, name: ok ? a.name : 'Good Sport', why: ok ? a.why(r, t) : 'SHOWED UP EVERY WEEK', joke: j, order: bestPick[i] }; }).sort((a, b) => a.order - b.order);
+    const j = ok ? (typeof a.joke === 'function' ? a.joke(r) : a.joke) : K.chopped ? ['You played.\nBriefly, maybe. But you played.', 'THAT COUNTS FOR SOMETHING'] : ['Showed up.\nEvery single week.', 'THAT COUNTS FOR SOMETHING']; return { rid: r, art: a.art, name: ok ? a.name : 'Good Sport', why: ok ? a.why(r, t) : K.chopped ? 'HAPPY TO BE INVITED' : 'SHOWED UP EVERY WEEK', joke: j, order: bestPick[i] }; }).sort((a, b) => a.order - b.order);
 }

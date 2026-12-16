@@ -8,7 +8,7 @@ export function computeLeague(raw) {
   const all = {}; const awards = {}; const prof = {};
   for (const r of M.rids) all[r] = teamMetrics(M, r);
   const L = leagueMetrics(M, all);
-  for (const r of M.rids) { awards[r] = playerAwards(M, all[r]); prof[r] = rosterProfile(M, all[r]); }
+  for (const r of M.rids) { awards[r] = playerAwards(M, all[r]); prof[r] = rosterProfile(M, all[r]); if (!M.kind.usual) delete awards[r].workhorse; }
   const psych = psychology(M, all, L);
   const odds = M.regWeeks.length >= 1 && M.playoffTeamsN ? playoffOdds(M) : null;
   const oddsInfo = odds ? oddsStories(M, odds) : null;

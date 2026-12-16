@@ -3,6 +3,7 @@ import { Scene, clone, find, freeze, valueAt } from './scene.js';
 import { Scope, broken } from './bindkit.js';
 import A from './slides-a.js'; import B from './slides-b.js'; import C from './slides-c.js'; import D from './slides-d.js'; import E from './slides-e.js'; import drawn from './slides-f.js';
 import { META } from './meta.js';
+import { NEEDS } from './kind.js';
 
 const ALL = [...A, ...B, ...C, ...D, ...E, drawn.TIMELINE]; ALL.splice(ALL.findIndex((d) => d.id === '10.3') + 1, 0, drawn.INJURY);
 const DEFS = Object.fromEntries(ALL.map((d) => [d.id, d]));
@@ -37,7 +38,7 @@ const KEEPS = new Set(['2.1', '5.4', '10.3']); // these go on using the sky, sun
 export class Deck {
   constructor(F) {
     this.F = F; this.ready = new Map();
-    this.keys = ORDER.filter((k) => { try { return !DEFS[k].when || DEFS[k].when(F); } catch (e) { console.warn('Skipping slide', k, e); return false; } });
+    this.keys = ORDER.filter((k) => { try { return (!NEEDS[k] || NEEDS[k](F.M.kind)) && (!DEFS[k].when || DEFS[k].when(F)); } catch (e) { console.warn('Skipping slide', k, e); return false; } });
     this.groups = []; let last = null;
     for (const k of this.keys) { const l = META[k].label; if (l && l === last) this.groups[this.groups.length - 1].push(k); else this.groups.push([k]); last = l; }
   }

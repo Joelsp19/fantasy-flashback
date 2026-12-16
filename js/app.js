@@ -124,7 +124,7 @@ function showPicker() {
         const t = M.teams[r]; const R = all[r].record;
         return `<a class="team" href="#/league/${currentLeague}/team/${r}">
           ${t.avatar ? `<img src="${esc(t.avatar)}" alt="" onerror="this.style.visibility='hidden'">` : `<span class="ph">${esc((t.name || '?')[0])}</span>`}
-          <span class="t"><b>${esc(t.name)}</b><small>${esc(t.manager)} · ${M.champion === r ? 'Champion' : ord(M.place[r])} · ${R.W}–${R.L}${R.T ? `–${R.T}` : ''}</small></span></a>`;
+          <span class="t"><b>${esc(t.name)}</b><small>${esc(t.manager)} · ${M.champion === r ? 'Champion' : ord(M.place[r])} · ${M.chopped ? (M.outWeek[r] ? `chopped in week ${M.outWeek[r]}` : M.champion === r ? 'last one standing' : 'still alive') : !M.kind.h2h ? `${Math.round(all[r].PFall).toLocaleString('en-US')} points` : `${R.W}–${R.L}${R.T ? `–${R.T}` : ''}`}</small></span></a>`;
       }).join('')}</div>
     </main>`;
 }

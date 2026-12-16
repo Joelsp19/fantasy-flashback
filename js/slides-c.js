@@ -20,15 +20,15 @@ export const first = (S, name, str, o) => { const n = S.one(name); if (n) S.text
 const TITLE = { id: '6.1' };
 
 // ------------------------------------------------------------------ the lineup test
-const LINEUP = { id: '6.2', bind(S, F) {
+const LINEUP = { id: '6.2', when: (F) => !!F.T.costliest, bind(S, F) {
   const { T, M } = F; const acc = T.efficiency * 100; const r = F.rank((t) => t.efficiency); const c = T.costliest;
   S.text('Accuracy', `${f1(acc)}%`, { max: 346 }); S.in('Stamp', (B) => B.text('Text', r === 1 ? 'BEST IN THE LEAGUE' : r === M.n ? 'LAST IN THE LEAGUE' : `${ord(r).toUpperCase()} OF ${M.n} MANAGERS`, { max: 262 }));
   if (c) {
     S.text('Call label', `THE BIGGEST CALL · WEEK ${c.w}`);
     const card = (name, pid) => S.in(name, (C) => { face(C, pid, F); C.text('Name', F.two(pid), { max: 152 }); C.text('Points', f1(M.ptsOf(pid, c.w)), { max: 146 }); });
     card('Card · you started', c.sit); card('Card · you benched', c.start); // stored as the swap you should have made
-    S.text('Verdict', c.flips ? `Right call, right there on\nyour bench. You lost by ${f1(c.deficit)}.` : T.avoidableLosses.length ? 'That one still stings.' : 'It didn’t change the result.\nIt still stings.', { max: 346 });
-  }
+    S.text('Verdict', F.solo ? (c.saves ? 'That swap would have\nkept you alive.' : F.chop && c.w !== F.chop.out ? 'You survived it.\nIt still stings.' : 'It still stings.') : c.flips ? `Right call, right there on\nyour bench. You lost by ${f1(c.deficit)}.` : T.avoidableLosses.length ? 'That one still stings.' : 'It didn’t change the result.\nIt still stings.', { max: 346 });
+  } else S.drop('Call label', 'Card · you started', 'Card · you benched', 'Verdict');
   S.text('Bench', `${f0(T.leftBehind)} POINTS SAT ON YOUR BENCH THIS SEASON`);
 } };
 
@@ -81,7 +81,8 @@ const BLIND = {
   attachment: ['Player\nattachment', (x, F) => (x.ex && x.weeks ? `${x.weeks} WEEKS HOLDING ON TO\n${up(F.fn(x.ex))}` : null), 'Letting go isn’t your thing.'],
 };
 // two of the tests are read indirectly from lineups, so a clear count wins when it's close
-const blind = (F) => Object.entries(BLIND).map(([k, d]) => ({ k, d, x: F.psych[k], why: F.psych[k] ? d[1](F.psych[k], F) : null })).filter((b) => b.why && b.x.score != null).map((b) => ({ ...b, s: b.x.score * (b.k === 'lossAversion' || b.k === 'complacency' ? 0.9 : 1) })).sort((a, b) => b.s - a.s);
+const tested = (k, F) => !((F.kind.proj === false && /^(lossAversion|overconfidence)$/.test(k)) || (F.solo && /^(lossAversion|complacency)$/.test(k)));
+const blind = (F) => Object.entries(BLIND).filter(([k]) => tested(k, F)).map(([k, d]) => ({ k, d, x: F.psych[k], why: F.psych[k] ? d[1](F.psych[k], F) : null })).filter((b) => b.why && b.x.score != null).map((b) => ({ ...b, s: b.x.score * (b.k === 'lossAversion' || b.k === 'complacency' ? 0.9 : 1) })).sort((a, b) => b.s - a.s);
 const HEAD = { id: '6.5', when: (F) => blind(F).length >= 2, bind(S, F) {
   const [a, b] = blind(F); S.text('Answer', a.d[0], { max: 342 }); S.text('Why', a.why, { max: 346 });
   S.in('Runner-up', (C) => { C.text('Text', `${a.s - b.s < 3 ? 'TIED WITH' : 'CLOSE SECOND:'} ${up(b.d[0].replace('-\n', '').replace('\n', ' '))}`); C.text('Text 2', b.d[2], { max: 320 }); });
@@ -113,7 +114,7 @@ const DRAFT = { id: '7.1', when: (F) => draft(F).length >= 5, bind(S, F) {
 } };
 
 // ------------------------------------------------------------------ MVP
-const MVP = { id: '8.1', when: (F) => !!F.A.mvp, bind(S, F) {
+const MVP = { id: '8.1', when: (F) => F.A.mvp?.startedPts > 0, bind(S, F) {
   const m = F.A.mvp; face(S, m.pid, F); S.text('Name', F.fn(m.pid), { max: 346 }); S.text('Points', f1(m.startedPts), { max: 350 });
   S.text('Fact', `POINTS IN YOUR LINEUP.\n${Math.round((100 * m.startedPts) / F.T.PFall)}% OF EVERYTHING YOU SCORED.`);
   S.all(/^Spin /).forEach((n, i) => S.text(n, f1(([84.2, 141.7, 97.3, 186.3, 120.8, 170, 203.5, 146.1, 183.8, 211.6][i % 10] * m.startedPts) / 220.1), { max: 350 }));

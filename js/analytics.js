@@ -167,11 +167,12 @@ export function teamMetrics(M, rid) {
   T.leftBehind = r1(sum(tws.map(t => t.optimal - t.pts)));
   T.avoidableLosses = tws.filter(t => t.result === 'L' && t.optimal > t.oppPts).map(t => t.week);
   let costliest = null; let worstSwap = null;
-  for (const t of tws.filter(t => t.result === 'L')) {
+  const lost = tws.filter(t => t.result === 'L');
+  for (const t of lost.length ? lost : tws) { // never lost, or nobody to lose to: any week's mistake will do
     const s = bestSwap(M, t, p => M.ptsOf(p, t.week)); if (!s || s.gain <= 0) continue;
     const deficit = t.oppPts - t.pts;
-    const c = { ...s, w: t.week, deficit: r2(deficit), opp: t.opp, flips: s.gain > deficit, playoff: t.isPlayoff };
-    if (c.flips && (!costliest || c.gain > costliest.gain)) costliest = c;
+    const c = { ...s, w: t.week, deficit: r2(deficit), opp: t.opp, flips: t.result === 'L' && s.gain > deficit, saves: M.outWeek[rid] === t.week && t.pts + s.gain > Math.min(...M.rids.filter(r => r !== rid && M.tw[r][t.week]).map(r => M.tw[r][t.week].pts)), playoff: t.isPlayoff };
+    if ((c.flips || c.saves) && (!costliest || c.gain > costliest.gain)) costliest = c;
     if (!worstSwap || c.gain > worstSwap.gain) worstSwap = c;
   }
   T.costliest = costliest || worstSwap;

@@ -239,7 +239,7 @@ export function championDecider(M) {
 
 // ------------------------------------------------------------------ DNA + social network
 export function fantasyDNA(M, all, prof, psych) {
-  const P = (vals, v) => { const a = vals.filter(x => x != null); if (a.length < 2 || v == null) return 50; return Math.round(100 * a.filter(x => x < v).length / (a.length - 1)); };
+  const P = (vals, v) => { const a = vals.filter(x => x != null); if (a.length < 2 || v == null || a.every(x => x === a[0])) return 50; return Math.round(100 * a.filter(x => x < v).length / (a.length - 1)); };
   const metric = {};
   for (const r of M.rids) {
     const T = all[r];
@@ -251,7 +251,7 @@ export function fantasyDNA(M, all, prof, psych) {
     metric[r] = {
       risk: mean(cvs), activity: T.moves, trades: T.tradeDetails.length, loyalty: (T.draftSurvival ?? 0.5),
       optimization: T.efficiency, star: prof[r].starShare, adapt: T.uniqueKDef, cycling: T.lineupChurn,
-      quant: T.adherence ?? null, treasure: T.waiverPts, tradeROI: T.tradeROI, young: prof[r].youngShare + prof[r].rookieShare,
+      quant: M.kind.proj === false ? null : T.adherence ?? null, treasure: T.waiverPts, tradeROI: T.tradeROI, young: prof[r].youngShare + prof[r].rookieShare,
       rb: posInvest('RB'), wr: posInvest('WR'),
       hoard: Math.max(...['QB', 'RB', 'WR', 'TE'].map(ps => mean(M.weeks.filter(w => M.tw[r][w]).map(w => M.tw[r][w].players.filter(p => M.pos(p) === ps).length)) / Math.max(1, M.slots.filter(s => s === ps).length))),
       panic: psych[r].panic.v,
@@ -274,9 +274,9 @@ export function fantasyDNA(M, all, prof, psych) {
       ['Stars and Scrubs', dims['Star Dependency'], 'Two superstars and a prayer. When they ate, you ate.'],
       ['The Treasure Hunter', p('treasure'), 'You dig where others don\'t. The waiver wire was your personal gold mine.'],
       ['The Autopilot', (100 - dims.Activity) * 0.6 + (100 - dims.Cycling) * 0.4, 'Set it and forget it. You trusted the process (or forgot your password).'],
-      ['The Streamer', dims.Adaptability, 'K and DEF? Week-to-week rentals. Nothing is permanent in your world.'],
-      ['The RB Purist', rbVsWr > 0.58 ? 50 + (rbVsWr - 0.5) * 200 : 0, 'Zero RB? Never heard of it. You live and die by the ground game.'],
-      ['The WR Enthusiast', rbVsWr < 0.42 ? 50 + (0.5 - rbVsWr) * 200 : 0, 'Give you all the pass catchers. Target share is your love language.'],
+      ['The Streamer', m.adapt ? dims.Adaptability : 0, 'K and DEF? Week-to-week rentals. Nothing is permanent in your world.'],
+      ['The RB Purist', M.kind.usual && rbVsWr > 0.58 ? 50 + (rbVsWr - 0.5) * 200 : 0, 'Zero RB? Never heard of it. You live and die by the ground game.'],
+      ['The WR Enthusiast', M.kind.usual && rbVsWr < 0.42 ? 50 + (0.5 - rbVsWr) * 200 : 0, 'Give you all the pass catchers. Target share is your love language.'],
       ['The Prospect Collector', p('young'), 'Youth movement. Rookies and second-year breakouts fill your roster.'],
       ['The Panic Seller', m.panic >= 2 ? p('panic') : 0, 'One bad week and they\'re gone. Patience is not your virtue.'],
       ['The Hoarder', p('hoard') * 0.9, 'Depth at one position, stacked like canned goods before a storm.'],

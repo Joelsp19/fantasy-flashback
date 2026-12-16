@@ -1,4 +1,5 @@
 // Normalizes raw Sleeper data into a model every analytics module can share.
+import { leagueKind } from './kind.js';
 
 export const SLOT_ELIGIBILITY = {
   QB: ['QB'], RB: ['RB'], WR: ['WR'], TE: ['TE'], K: ['K'], DEF: ['DEF'],
@@ -51,6 +52,14 @@ export function buildModel(raw) {
   }
   const rids = Object.keys(teams).map(Number).sort((a, b) => a - b);
   const n = rids.length;
+  // Chopped leagues: a team is out after the last week it had anyone on its roster. Sleeper goes on
+  // listing it with zero points, which would drag down every rank, median and average.
+  const chopped = Number(league.settings.type) === 3; const outWeek = {};
+  if (chopped) for (const r of raw.rosters) {
+    const e = Number(r.settings?.eliminated) || 0; if (!e) continue;
+    const had = weeks.filter(w => w <= e && (raw.matchups[w] || []).some(m => m.roster_id === r.roster_id && m.players?.length));
+    outWeek[r.roster_id] = had.length ? had[had.length - 1] : e;
+  }
 
   // ---------- players ----------
   const players = {};
@@ -145,7 +154,7 @@ export function buildModel(raw) {
     const ms = raw.matchups[w] || [];
     const byMid = {};
     for (const m of ms) {
-      if (!teams[m.roster_id]) continue;
+      if (!teams[m.roster_id] || w > (outWeek[m.roster_id] ?? 99)) continue;
       for (const pid of m.players || []) ownership[w][pid] = m.roster_id;
       const starters = (m.starters || []).filter(p => p && p !== '0');
       const bench = (m.players || []).filter(p => !starters.includes(p)); // the IR list is only known for today, so it can't be applied to past weeks
@@ -220,7 +229,12 @@ export function buildModel(raw) {
     place[s.rid] = playoffsDone ? nextPlace : s.seed;
     taken.add(nextPlace);
   }
-  const champion = wb.find(g => g.p === 1)?.w ?? null;
+  let champion = wb.find(g => g.p === 1)?.w ?? null;
+  if (chopped) { // whoever lasted longest; the ones still alive by points
+    const total = (r) => sum(weeks.map(w => tw[r][w]?.pts)); const end = (r) => outWeek[r] ?? 99;
+    [...rids].sort((a, b) => end(b) - end(a) || (end(a) === 99 ? total(b) - total(a) : (tw[b][end(b)]?.pts ?? 0) - (tw[a][end(a)]?.pts ?? 0))).forEach((r, i) => { place[r] = i + 1; });
+    const alive = rids.filter(r => outWeek[r] == null); champion = alive.length === 1 ? alive[0] : !raw.isCurrent && rids.length ? rids.find(r => place[r] === 1) : null;
+  }
   const roundWeek = (r) => {
     const rt = Number(league.settings.playoff_round_type) || 0;
     if (rt === 1) return pws + (r - 1) * 2; // two-week rounds: use first week
@@ -254,7 +268,7 @@ export function buildModel(raw) {
       t.week = near ? near.eff : t.leg;
     } else t.week = t.eff;
   }
-  const done = txs.filter(t => t.status === 'complete');
+  const done = txs.filter(t => t.status === 'complete' && t.type !== 'chopped'); // a chopped team's players being released isn't a move anyone made
   const trades = done.filter(t => t.type === 'trade');
 
   // draft
@@ -274,11 +288,13 @@ export function buildModel(raw) {
   const teamName = (rid) => teams[rid]?.name || `Team ${rid}`;
   const yexpAt = (pid) => { const y = P(pid).yexp; return y == null ? null : Math.max(0, y - yexpShift); };
 
-  return {
+  const M = {
     raw, league, season, ss, slots, pws, weeks, regWeeks, playoffWeeks, playoffTeamsN, medianGames,
     teams, rids, n, players, P, name, pos, teamName, statRow, byeTeams, gameDay, pts, proj, ptsOf, projOf, played, onBye,
     teamOfPlayer, hasStats, hasProj, scoreStats, bestLineup, eligible, tw, ownership, recordOf, standings, stand, seedOf,
     records, playoffTeams, place, champion, playoffGames, txs, done, trades, picks, draftByPid, seasonPts, gamesPlayed,
-    rosteredWeeks, startedWeeks, yexpAt, isCurrent: raw.isCurrent, history: raw.history,
+    rosteredWeeks, startedWeeks, yexpAt, isCurrent: raw.isCurrent, history: raw.history, chopped, outWeek,
   };
+  M.kind = leagueKind(M);
+  return M;
 }

@@ -42,8 +42,9 @@ const INJURY = { id: '10.6', drawn: true, when: (F) => F.inj.real && F.M.rids.so
 } };
 
 // ------------------------------------------------------------------ the roster timeline
+const weeksOf = (F) => (F.chop ? F.tws.map((t) => t.week) : F.M.weeks); // a chopped team's chart ends with it
 function history(F) {
-  const { M, T, inj, rid } = F; const W = M.weeks; const on = (pid, w) => !!M.tw[rid][w]?.players.includes(pid); const last = W[W.length - 1];
+  const { M, T, inj, rid } = F; const W = weeksOf(F); const on = (pid, w) => !!M.tw[rid][w]?.players.includes(pid); const last = W[W.length - 1];
   const how = (pid, w, dir) => { const t = M.done.filter((x) => x[dir]?.[pid] === rid && Math.abs(x.week - w) <= 1).sort((a, b) => Math.abs(a.week - w) - Math.abs(b.week - w))[0]; return t ? (t.type === 'trade' ? 'trade' : 'wire') : null; };
   const lost = inj.team[rid].by; const rows = Object.values(T.agg).map((a) => {
     const cells = W.map((w) => (!on(a.pid, w) ? null : inj.out(a.pid, w) ? 'hurt' : M.tw[rid][w].starters.includes(a.pid) ? 'start' : 'bench')); const spells = []; cells.forEach((c, i) => { if (c && !cells[i - 1]) spells.push([i, i]); else if (c) spells[spells.length - 1][1] = i; });
@@ -65,14 +66,14 @@ function history(F) {
 }
 
 const FILL = { start: '$primary', bench: ['$ink', 0.18], hurt: '$accent' };
-const TIMELINE = { id: '13.8', drawn: true, when: (F) => F.M.weeks.length >= 3 && history(F).top.length >= 4, make(F) {
-  const { M } = F; const H = history(F); const W = M.weeks; const X = 130, cw = 242 / W.length, Y = 162, rh = 34; const t0 = 1.9, per = 4.2 / W.length; const at = (i) => t0 + i * per;
+const TIMELINE = { id: '13.8', drawn: true, when: (F) => weeksOf(F).length >= 3 && history(F).top.length >= 4, make(F) {
+  const { M } = F; const H = history(F); const W = weeksOf(F); const X = 130, cw = 242 / W.length, Y = 162, rh = 34; const t0 = 1.9, per = 4.2 / W.length; const at = (i) => t0 + i * per;
   const place = M.place?.[F.rid]; const k = [
     tx('Title', 'How it came together', 195, 58, 31, '$ink', { font: SH, h: 'C', max: 346, e: shade('$accent'), a: pop(1.1) }),
-    tx('Team', `${F.tn(F.rid)} · ${rec(F.R)}${place ? ` · ${ord(place)} of ${M.n}` : ''}`, 195, 99, 14, '$ink', { h: 'C', max: 346, a: rise(1.4) }),
+    tx('Team', `${F.tn(F.rid)} · ${F.chop ? (F.chop.out ? `chopped in week ${F.chop.out}` : 'still alive') : F.solo ? `${f0(F.T.PFall)} points` : rec(F.R)}${place ? ` · ${ord(place)} of ${M.n}` : ''}`, 195, 99, 14, '$ink', { h: 'C', max: 346, a: rise(1.4) }),
   ];
   W.forEach((w, i) => { const r = M.tw[F.rid][w]?.result; const c = X + cw * (i + 0.5); k.push(tx(`Week ${w}`, w, c, 128, 10, '$ink', { h: 'C', o: 0.75, a: { OPACITY: [[0, 0, 0], [at(i), 0, 0], [at(i) + 0.15, 0.75, 0]] } })); if (r) k.push(circle(`Result ${w}`, c - 4, 143, 8, r === 'W' ? '$highlight' : r === 'L' ? '$ink' : '$placeholder', { s: ['$ink', 1.5, 'I'], a: pop(at(i) + 0.1) })); });
-  k.push(box('Record key', 0, 0, 390, 844, null, [circle('Win', 22, 143, 8, '$highlight', { s: ['$ink', 1.5, 'I'] }), tx('Win label', 'Win', 34, 141, 10.5), circle('Loss', 62, 143, 8, '$ink'), tx('Loss label', 'Loss', 74, 141, 10.5)], { a: fade(1.4) }));
+  if (!F.solo) k.push(box('Record key', 0, 0, 390, 844, null, [circle('Win', 22, 143, 8, '$highlight', { s: ['$ink', 1.5, 'I'] }), tx('Win label', 'Win', 34, 141, 10.5), circle('Loss', 62, 143, 8, '$ink'), tx('Loss label', 'Loss', 74, 141, 10.5)], { a: fade(1.4) }));
   const label = (p) => { // as short as it can be while no two players look alike
     const same = H.top.filter((o) => o.pid !== p && F.last(o.pid) === F.last(p)); if (!same.length) return F.last(p); const n = same.some((o) => M.name(o.pid)[0] === M.name(p)[0]) ? 3 : 1; return `${M.name(p).slice(0, n)}. ${F.last(p)}`;
   };

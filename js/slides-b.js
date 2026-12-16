@@ -63,9 +63,9 @@ const ERAS = { id: '5.2', when: (F) => !!eras(F), bind(S, F) {
     C.all(/^Player · /).forEach((p, i) => { const r = rows[i]; if (!r) return C.drop(p); return C.in(p, (R) => { R.photo(/^Photo/, r.pid); R.text('Name', F.pn(r.pid), { max: 106 }); R.text('Points', r.note); }); });
   });
   side('Peak era', peak, who(peak).sort((a, b) => b.pts - a.pts).map((x) => ({ ...x, note: `${f1(x.pts)} pts` })), `${Math.floor(Math.min(...peak.ws.map((t) => t.pts)))}+ EVERY WEEK`);
-  const miss = who(dark).filter((x) => M.pos(x.pid) !== 'DEF').sort((a, b) => (M.hasProj ? b.proj - b.pts - (a.proj - a.pts) : a.pts / a.n - b.pts / b.n));
+  const miss = who(dark).filter((x) => M.pos(x.pid) !== 'DEF').sort((a, b) => (M.hasProj && M.kind.proj !== false ? b.proj - b.pts - (a.proj - a.pts) : a.pts / a.n - b.pts / b.n));
   side('Dark ages', dark, miss.map((x) => ({ ...x, note: `${f1(x.pts)} pts, ${pl(x.n, 'start')}` })), `NEVER TOPPED ${Math.ceil(Math.max(...dark.ws.map((t) => t.pts)))}`);
-  const a = record(peak), b = record(dark); S.text('Statement', `${rec(a) === rec(b) ? `Same ${rec(a)} record both times.` : `${rec(a)} at your best. ${rec(b)} at your worst.`}\n${f0(peak.pts - dark.pts)} points apart.`);
+  const a = record(peak), b = record(dark); S.text('Statement', F.solo ? `Same manager both times.\n${f0(peak.pts - dark.pts)} points apart.` : `${rec(a) === rec(b) ? `Same ${rec(a)} record both times.` : `${rec(a)} at your best. ${rec(b)} at your worst.`}\n${f0(peak.pts - dark.pts)} points apart.`);
 } };
 
 // ------------------------------------------------------------------ turning point
@@ -159,7 +159,7 @@ const TRADE = { id: '5.5', when: (F) => !!F.deal, bind(S, F) {
   const side = (name, ps, tot) => S.in(name, (C) => { C.all(/^Player · /).forEach((n, i) => { const p = ps[i]; if (!p) { C.drop(n); return; } C.in(n, (R) => { R.photo(/^Photo/, p); R.text('Name', F.pn(p), { max: 98 }); R.text('Points', `${f1(val(p))} pts`); }); }); C.text('Total', f1(tot)); });
   side('You sent', gave, d.gavePts); side('You got', got, d.gotPts); const fly = S.one('Dak returns'); if (fly) setPhoto(fly, got[0], F);
   const after = F.reg.filter((t) => t.week >= d.week && t.result); const c = (x) => after.filter((t) => t.result === x).length;
-  S.text('Statement', `${Math.abs(d.net) < 5 ? 'Call the trade a draw.' : d.net > 0 ? `You won the trade by ${f0(d.net)} points.` : `You lost the trade by ${f0(-d.net)} points.`}\n${after.length ? `You went ${rec({ W: c('W'), L: c('L'), T: c('T') })} from then on.` : 'Too late to matter.'}`);
+  S.text('Statement', `${Math.abs(d.net) < 5 ? 'Call the trade a draw.' : d.net > 0 ? `You won the trade by ${f0(d.net)} points.` : `You lost the trade by ${f0(-d.net)} points.`}\n${after.length ? `You went ${rec({ W: c('W'), L: c('L'), T: c('T') })} from then on.` : F.solo ? `You sit ${ord(F.T.place)} of ${M.n}.` : 'Too late to matter.'}`);
   S.text('Collapse', `AVERAGE WEEKLY RANK: ${f1(F.T.arc.firstHalfRank)} FIRST HALF, ${f1(F.T.arc.secondHalfRank)} SECOND HALF`);
 } };
 

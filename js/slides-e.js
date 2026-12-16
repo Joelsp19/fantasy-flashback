@@ -144,32 +144,32 @@ const DNA = { id: '13.4', bind(S, F) {
 // ------------------------------------------------------------------ share: the card
 export const quote = (F) => {
   const q = F.posVs[0]; const b = F.mine;
-  return F.champ ? '“Told you so.”' : F.in && F.regDone && F.T.place <= 3 ? '“So close I could taste it.”' : q?.pos === 'K' && !F.in ? '“Carried by a kicker.”' : F.T.luck < -0.75 ? '“It was the schedule.”' : F.T.luck > 0.75 ? '“Better lucky than good.”' : b.name === 'The Boomerang' ? '“They always come back.”' : F.in ? '“We take those.”' : F.T.leftBehind > 200 ? '“You should see my bench.”' : '“There’s always next year.”';
+  return F.champ ? '“Told you so.”' : F.chop ? (F.chop.out ? '“One bad week. ONE.”' : '“Still breathing.”') : F.in && F.regDone && F.T.place <= 3 ? '“So close I could taste it.”' : q?.pos === 'K' && !F.in ? '“Carried by a kicker.”' : !F.solo && F.T.luck < -0.75 ? '“It was the schedule.”' : F.T.luck > 0.75 ? '“Better lucky than good.”' : b.name === 'The Boomerang' ? '“They always come back.”' : F.in ? '“We take those.”' : F.T.leftBehind > 200 ? '“You should see my bench.”' : '“There’s always next year.”';
 };
 const bigPos = (F) => `${ord(F.T.place)} of ${F.M.n}`;
 const CARD = { id: '13.5', bind(S, F) {
   S.text('Brand', `FANTASY FLASHBACK ${F.M.season}`); const front = S.in('Front'); front.text('Team', F.tn(F.rid), { max: 290 }); S.in('Personality', (C) => C.text('Text', F.dna.archetype.name, { max: 212 }));
-  const stat = (n, l, v) => S.in(n, (C) => { if (l) C.text('Label', l); C.text('Value', v, { max: 120 }); }); stat('Stat · finish', F.regDone ? null : 'RIGHT NOW', F.champ ? 'Champion' : bigPos(F)); stat('Stat · record', null, rec(F.R)); stat('Stat · mvp', null, F.A.mvp ? F.fn(F.A.mvp.pid) : 'Nobody');
-  const nm = F.soc.nemesis?.rid; stat('Stat · nemesis', null, nm == null ? 'Yourself' : F.tn(nm)); S.text('Quote', quote(F), { max: 292 });
+  const stat = (n, l, v) => S.in(n, (C) => { if (l) C.text('Label', l); C.text('Value', v, { max: 120 }); }); stat('Stat · finish', F.regDone ? null : 'RIGHT NOW', F.champ ? 'Champion' : bigPos(F)); stat('Stat · record', F.chop ? 'SURVIVED' : F.solo ? 'POINTS' : null, F.chop ? pl(F.chop.weeks, 'week') : F.solo ? f0(F.T.PFall) : rec(F.R)); stat('Stat · mvp', null, F.A.mvp ? F.fn(F.A.mvp.pid) : 'Nobody');
+  const nm = F.soc.nemesis?.rid; stat('Stat · nemesis', null, F.chop ? 'The chop' : nm == null ? 'Yourself' : F.tn(nm)); S.text('Quote', quote(F), { max: 292 });
 } };
 
 // ------------------------------------------------------------------ share: the receipt
 const RECEIPT = { id: '13.6', bind(S, F) {
-  const { T } = F; const close = minBy(F.tws.filter((t) => t.result === 'L'), (t) => t.oppPts - t.pts); const cw = minBy(F.tws.filter((t) => t.result === 'W'), (t) => t.pts - t.oppPts); const it = [['Points on bench', f1(T.leftBehind)], ['Roster moves', T.moves]];
-  if (F.pickups.length) it.push(['Pickups never used', F.unused]); if (F.prof.football) it.push(['Dropped passes', Math.round(F.prof.football.rec_drop || 0)]);
+  const { T } = F; const close = minBy(F.tws.filter((t) => t.result === 'L'), (t) => t.oppPts - t.pts); const cw = minBy(F.tws.filter((t) => t.result === 'W'), (t) => t.pts - t.oppPts); const it = [...(F.kind.lineups ? [['Points on bench', f1(T.leftBehind)]] : []), ['Roster moves', T.moves]]; if (F.chop) it.push(['Weeks survived', F.chop.weeks]);
+  if (F.pickups.length) it.push(['Pickups never used', F.unused]); if (F.prof.football && F.kind.usual) it.push(['Dropped passes', Math.round(F.prof.football.rec_drop || 0)]);
   if (close && (!F.in || close.oppPts - close.pts < 5)) it.push(['Closest loss', f1(close.oppPts - close.pts)]); else if (cw) it.push(['Closest win', f1(cw.pts - cw.oppPts)]); if (T.loseStreak.len > 1) it.push(['Losses in a row', T.loseStreak.len]); else if (T.winStreak.len > 1) it.push(['Wins in a row', T.winStreak.len]);
-  if (F.play) it.push(['Play of the year', `+${f1(F.play.pts)}`, 1]); const spare = [['Best week', f1(Math.max(...F.tws.map((t) => t.pts)))], ['Worst week', f1(Math.min(...F.tws.map((t) => t.pts)))], ['Trades', T.tradeDetails.length]]; while (it.length < 7) it.push(spare.shift()); it.push(F.dna.archetype.name === 'The Panic Seller' ? ['Panic', 'FREE', 1] : ['Stress', 'FREE', 1]);
+  if (F.play) it.push(['Play of the year', `+${f1(F.play.pts)}`, 1]); const spare = [['Best week', f1(Math.max(...F.tws.map((t) => t.pts)))], ['Worst week', f1(Math.min(...F.tws.map((t) => t.pts)))], ['Trades', T.tradeDetails.length], ['Average week', f1(T.mean)], ['Players started', T.uniqueStarters], ['Weeks played', F.tws.length]]; while (it.length < 7) it.push(spare.shift()); it.push(F.dna.archetype.name === 'The Panic Seller' ? ['Panic', 'FREE', 1] : ['Stress', 'FREE', 1]);
   S.text('Store', F.tn(F.rid), { max: 282 }); S.text('Sub', `SEASON RECEIPT · ${F.M.season}`); S.all(/^Item \d$/).forEach((n, i) => { const x = it[i]; S.in(n, (C) => { C.text('Text', x[0], { max: 200 }); C.text('Value', x[1]); for (const t of C.all('Value')) for (const g of t.T.g) g[3] = x[2] ? '$accent' : '$ink'; }); });
-  S.in('Total', (C) => C.text('Value', rec(F.R), { max: 170 })); S.text('Policy', F.regDone && !F.live ? `NO REFUNDS.\n${F.champ ? 'NONE NEEDED.' : 'SEE YOU NEXT SEASON.'}` : 'NO REFUNDS.\nSEASON STILL OPEN.');
+  S.in('Total', (C) => C.text('Value', F.chop ? ord(T.place) : F.solo ? f0(T.PFall) : rec(F.R), { max: 170 })); S.text('Policy', F.chop?.out ? 'NO REFUNDS.\nNO SECOND CHANCES.' : F.regDone && !F.live ? `NO REFUNDS.\n${F.champ ? 'NONE NEEDED.' : 'SEE YOU NEXT SEASON.'}` : 'NO REFUNDS.\nSEASON STILL OPEN.');
 } };
 
 // ------------------------------------------------------------------ share: the festival
-const FEST = { id: '13.7', bind(S, F) {
+const FEST = { id: '13.7', when: (F) => F.starters.some((a) => a.startedPts > 0), bind(S, F) {
   const { T, M } = F; const acts = F.starters.filter((a) => a.startedPts > 0).map((a) => a.pid); const nm = (p) => (M.pos(p) === 'DEF' ? `${F.last(p)} D` : F.fn(p)); const take = (n) => acts.splice(0, n); const total = F.starters.length;
-  S.text('Presents', `${up(F.tn(F.rid))} PRESENTS`, { max: 300 }); const bench = F.rank((t) => t.leftBehind); S.text('Title', F.champ ? 'Trophy Fest' : T.place === M.n && F.regDone ? 'Last Place Live' : bench <= M.n / 2 ? 'Bench Fest' : F.in ? 'Playoffpalooza' : 'Flopchella', { max: 346 });
+  S.text('Presents', `${up(F.tn(F.rid))} PRESENTS`, { max: 300 }); const bench = F.rank((t) => t.leftBehind); S.text('Title', F.champ ? 'Trophy Fest' : F.chop && !F.chop.out ? 'Survivorpalooza' : F.chop && T.place < M.n ? 'Chopchella' : T.place === M.n && F.regDone ? 'Last Place Live' : bench <= M.n / 2 ? 'Bench Fest' : F.in ? 'Playoffpalooza' : 'Flopchella', { max: 346 });
   S.text('Headliner', nm(take(1)[0] || ''), { max: 346 }); [2, 2, 3, 3, 3, 3].forEach((n, i) => { const a = take(n); const node = S.one(`Act ${i + 2}`); if (!node) return; if (!a.length) S.drop(node); else S.text(node, a.map((p) => (n === 3 && nm(p).length > 17 ? F.last(p) : nm(p))).join(' · '), { max: 350 }); });
   const side = maxBy(Object.values(T.agg).filter((a) => !a.started.length), (a) => a.rostered.length) || maxBy(Object.values(T.agg), (a) => a.benched.length); if (side) S.in('Side stage', (C) => C.text('Act', nm(side.pid), { max: 226 }));
-  S.text('Dates', `${pl(F.tws.length, 'WEEK')} · ${pl(total, 'ACT')}`); const g = T.playoffGames.length; S.text('Punchline', F.champ ? 'One encore. One trophy.' : g ? `${pl(g, 'playoff date')}.` : F.regDone && !F.in ? '0 playoff dates.' : 'More dates to come.');
+  S.text('Dates', `${pl(F.tws.length, 'WEEK')} · ${pl(total, 'ACT')}`); const g = T.playoffGames.length; S.text('Punchline', F.champ ? 'One encore. One trophy.' : F.chop ? (F.chop.out ? `Cancelled in week ${F.chop.out}.` : 'Still on tour.') : g ? `${pl(g, 'playoff date')}.` : F.regDone && !F.in ? '0 playoff dates.' : 'More dates to come.');
 } };
 
 export default [PLAY, SHOW, WEB, FREN, PERSON, DNA, CARD, RECEIPT, FEST];
