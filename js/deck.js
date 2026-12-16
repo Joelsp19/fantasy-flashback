@@ -4,6 +4,7 @@ import { Scope, broken } from './bindkit.js';
 import A from './slides-a.js'; import B from './slides-b.js'; import C from './slides-c.js'; import D from './slides-d.js'; import E from './slides-e.js'; import drawn from './slides-f.js';
 import { META } from './meta.js';
 import { NEEDS } from './kind.js';
+import { MORE } from './trophies.js';
 
 const ALL = [...A, ...B, ...C, ...D, ...E, drawn.TIMELINE]; ALL.splice(ALL.findIndex((d) => d.id === '10.3') + 1, 0, drawn.INJURY);
 const DEFS = Object.fromEntries(ALL.map((d) => [d.id, d]));
@@ -42,7 +43,7 @@ export class Deck {
     this.groups = []; let last = null;
     for (const k of this.keys) { const l = META[k].label; if (l && l === last) this.groups[this.groups.length - 1].push(k); else this.groups.push([k]); last = l; }
   }
-  async start() { this.F.art = await load('art'); }
+  async start() { this.F.art = { ...await load('art'), ...MORE }; }
   has(k) { return this.keys.includes(k); }
   button(k) { // what the button under the slide says
     const m = META[k]; const g = this.groups.find((x) => x.includes(k)); const left = g.length - 1 - g.indexOf(k); const nextKey = this.keys[this.keys.indexOf(k) + 1]; if (!m.label) return null; if (!nextKey) return null;
