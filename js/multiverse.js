@@ -110,9 +110,10 @@ function makeSim(M) {
   /** Recompute a team-week score after roster edits. Returns new score. */
   function rescore(rid, w, add = [], remove = []) {
     const t = M.tw[rid][w]; if (!t) return 0;
+    add = add.filter(p => !t.players.includes(p)); // already on the roster: the real lineup decision stands
     const starters = [...t.starters];
     const rem = new Set(remove);
-    const bench = [...t.bench.filter(p => !rem.has(p)), ...add.filter(p => !t.players.includes(p))];
+    const bench = [...t.bench.filter(p => !rem.has(p)), ...add];
     // vacated slots
     starters.forEach((s, i) => {
       if (!rem.has(s)) return;
@@ -155,12 +156,40 @@ function outcome(M, rid, ptsFn) {
   return { W: me.W, L: me.L, T: me.T, seed: me.seed, playoffs: me.seed <= (M.playoffTeamsN || 0), standings: st };
 }
 
+/** Replay the season's moves after one of them goes differently, week by week.
+ *  start: {pid: {h: who holds the player in the what-if, r: who really does}}, at = index in `txs` of the changed move.
+ *  A later trade falls through if someone no longer has what they gave; a later pickup fails if the player was never free. */
+function replay(M, txs, at, from, start) {
+  const D = new Map(Object.entries(start)); const changes = []; let i = at + 1;
+  const settle = () => { for (const [p, d] of D) if (d.h === d.r) D.delete(p); };
+  const step = (t) => {
+    const adds = Object.entries(t.adds || {}), drops = Object.entries(t.drops || {}); const lacks = ([p, x]) => D.has(p) && D.get(p).h !== x;
+    const off = t.type === 'trade' ? drops.some(lacks) : adds.some(([p]) => D.has(p) && D.get(p).h != null);
+    const to = Object.fromEntries(adds);
+    for (const [p, x] of drops) { const d = D.get(p) || { h: x, r: x }; const nr = to[p] ?? null; D.set(p, { h: off || d.h !== x ? d.h : nr, r: nr }); }
+    for (const [p, y] of adds) { if (p in (t.drops || {})) continue; const d = D.get(p) || { h: null, r: null }; D.set(p, { h: off ? d.h : d.h ?? y, r: y }); }
+    settle();
+  };
+  settle();
+  for (const w of M.weeks) {
+    if (w < from) continue;
+    while (i < txs.length && txs[i].week <= w) step(txs[i++]);
+    for (const [p, d] of D) { if (d.h != null) changes.push({ rid: d.h, from: w, to: w, add: [p], remove: [] }); if (d.r != null) changes.push({ rid: d.r, from: w, to: w, add: [], remove: [p] }); }
+  }
+  return changes;
+}
+
 /** All "what if" scenarios for one manager. */
 export function multiverseFor(M, rid, T, L, altU) {
   const sim = makeSim(M);
   const real = outcome(M, rid, null);
   const scenarios = [];
   const lastReg = Math.max(...M.regWeeks, 0);
+  const txs = [...M.done].sort((a, b) => a.week - b.week || (a.status_updated || a.created || 0) - (b.status_updated || b.created || 0));
+  const before = (w) => { const i = txs.findIndex(t => t.week > w); return (i < 0 ? txs.length : i) - 1; };
+  const at = (w, ok) => { const i = txs.findIndex(t => t.week === w && ok(t)); return i < 0 ? before(w) : i; };
+  // the weeks whose result changes for this manager
+  const flipped = (pts) => M.regWeeks.filter(w => { const t = M.tw[rid][w]; return t && t.opp != null && Math.sign(pts(rid, w) - pts(t.opp, w)) !== Math.sign(t.pts - t.oppPts); });
   const push = (s) => {
     if (s.from > lastReg && s.kind !== 'lineup') return;
     const ptsFn = sim.override(s.changes);
@@ -168,29 +197,25 @@ export function multiverseFor(M, rid, T, L, altU) {
     const myDelta = (o.W + o.T / 2) - (real.W + real.T / 2);
     // did it change anyone else's playoff fate?
     const flips = M.rids.filter(r => (M.seedOf[r] <= M.playoffTeamsN) !== (o.standings.find(x => x.rid === r).seed <= M.playoffTeamsN));
-    scenarios.push({ ...s, out: o, winDelta: myDelta, playoffFlip: o.playoffs !== real.playoffs, otherFlips: flips.filter(r => r !== rid) });
+    scenarios.push({ ...s, out: o, weeks: flipped(ptsFn), winDelta: myDelta, playoffFlip: o.playoffs !== real.playoffs, otherFlips: flips.filter(r => r !== rid) });
   };
 
   // 1) undo each trade
   for (const d of T.tradeDetails) {
-    const changes = [];
-    for (const r of d.t.rids) {
-      const got = Object.entries(d.t.adds).filter(([, x]) => x === r).map(([p]) => p);
-      const gave = Object.entries(d.t.drops).filter(([, x]) => x === r).map(([p]) => p);
-      changes.push({ rid: r, from: d.week, add: gave, remove: got });
-    }
+    const start = {}; for (const [p, x] of Object.entries(d.t.drops || {})) start[p] = { h: x, r: d.t.adds?.[p] ?? null };
+    const changes = replay(M, txs, txs.indexOf(d.t) < 0 ? before(d.week) : txs.indexOf(d.t), d.week, start);
     push({ kind: 'trade', label: `never made the week ${d.week} trade`, detail: d, from: d.week, changes });
   }
   // 2) keep each dropped player (only the meaningful ones)
   for (const d of T.dropped.filter(x => x.after >= 25).sort((a, b) => b.after - a.after).slice(0, 6)) {
-    const changes = [{ rid, from: d.week, add: [d.pid], remove: [] }];
-    if (d.by != null && d.by !== rid) changes.push({ rid: d.by, from: d.week, add: [], remove: [d.pid] });
+    const changes = replay(M, txs, at(d.week, t => t.drops?.[d.pid] === rid), d.week, { [d.pid]: { h: rid, r: null } });
     push({ kind: 'drop', label: `never dropped ${M.name(d.pid)}`, pid: d.pid, from: d.week, changes });
   }
   // 3) win each failed waiver claim
   for (const b of L.waiverBattles.filter(b => b.loser === rid).slice(0, 8)) {
-    push({ kind: 'waiver', label: `won the waiver claim for ${M.name(b.pid)}`, pid: b.pid, rival: b.winner, from: b.week,
-      changes: [{ rid, from: b.week, add: [b.pid], remove: [] }, { rid: b.winner, from: b.week, add: [], remove: [b.pid] }] });
+    const k = at(b.week, t => t.adds?.[b.pid] === b.winner); const start = { [b.pid]: { h: rid, r: b.winner } };
+    if (txs[k]?.adds?.[b.pid] === b.winner) for (const [p, x] of Object.entries(txs[k].drops || {})) start[p] = { h: x, r: null };
+    push({ kind: 'waiver', label: `won the waiver claim for ${M.name(b.pid)}`, pid: b.pid, rival: b.winner, from: b.week, changes: replay(M, txs, k, b.week, start) });
   }
   // 4) best single start/sit change each week (hindsight-free version: just the one swap)
   for (const w of M.regWeeks) {
@@ -206,7 +231,7 @@ export function multiverseFor(M, rid, T, L, altU) {
   for (const s of scenarios.filter(s => s.kind === 'lineup')) {
     const ptsFn = (r, w) => (r === rid && w === s.w ? M.tw[rid][w].pts + s.swap.g : M.tw[r][w]?.pts ?? 0);
     const o = outcome(M, rid, ptsFn);
-    s.out = o; s.winDelta = (o.W + o.T / 2) - (real.W + real.T / 2); s.playoffFlip = o.playoffs !== real.playoffs;
+    s.out = o; s.weeks = [s.w]; s.winDelta = (o.W + o.T / 2) - (real.W + real.T / 2); s.playoffFlip = o.playoffs !== real.playoffs;
   }
 
   // 5) other managers' schedules

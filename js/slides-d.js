@@ -165,11 +165,17 @@ function roads(F) {
     let pid = s.pid, text; const first2 = (p) => { const f = M.name(p).split(' ')[0], l = F.last(p); return l.length > 11 && f.length < l.length ? f : l; };
     if (s.kind === 'drop') text = `…never cut ${first2(pid)}?`; else if (s.kind === 'waiver') text = s.rival != null ? `…beat ${F.st(s.rival)} to ${first2(pid)}?` : `…won the ${first2(pid)} claim?`;
     else if (s.kind === 'trade') { const d = s.detail; pid = maxBy(d.gave, (p) => M.seasonPts(p, d.week)); text = `…never traded ${first2(pid)}?`; } else { const a = s.changes[0].add[0]; pid = a; text = `…started ${first2(a)} in week ${s.w}?`; }
-    if (!pid || seen.has(text)) continue; seen.add(text); out.push({ pid, text, out: s.out, d: s.winDelta, flip: s.playoffFlip });
+    if (!pid || seen.has(text)) continue; seen.add(text); out.push({ pid, text, out: s.out, d: s.winDelta, flip: s.playoffFlip, weeks: s.weeks || [] });
   } return (F._roads = out);
 }
 const WHATIF = { id: '11.5', when: (F) => roads(F).length > 0, bind(S, F) {
-  const r = roads(F).slice(0, 4); const n = r.length; S.all(/^Timeline \d$/).forEach((t, i) => { const x = r[i]; if (!x) { S.drop(t); return; } S.in(t, (C) => { C.text('Text', x.text, { max: 222 }); C.text('Record', rec(x.out), { max: 116 }); C.in('Win', (W) => W.text('Text', x.d ? `${x.d > 0 ? '+' : '−'}${pl(Math.abs(x.d), 'WIN')}` : x.out.playoffs ? 'YOU’RE IN' : 'YOU’RE OUT', { max: 84 })); for (const p of C.all(/^Photo/)) setPhoto(p, x.pid, F); }); });
+  const r = roads(F).slice(0, 4); const n = r.length; S.all(/^Timeline \d$/).forEach((t, i) => { const x = r[i]; if (!x) { S.drop(t); return; } S.in(t, (C) => { C.text('Text', x.text, { max: 222 }); C.text('Record', rec(x.out), { max: 116 }); C.in('Win', (W) => W.text('Text', x.d ? `${x.d > 0 ? '+' : '−'}${pl(Math.abs(x.d), 'WIN')}` : x.out.playoffs ? 'YOU’RE IN' : 'YOU’RE OUT', { max: 84 }));
+    const win = C.one('Win'), card = C.parent(win), line = card?.k.find((k) => k.n === 'Text' && k.T);
+    if (line && x.weeks.length) { // which week it turns on
+      const wk = clone(line); wk.n = 'Week'; wk.T = { ...wk.T, h: 'C', g: wk.T.g.map((g) => g.map((v, q) => (q === 2 ? 11 : v))) }; wk.b = [win.b[0] + 2, 85, win.b[2] - 4, 13]; win.b = [win.b[0], 46, win.b[2], win.b[3]];
+      setText(wk, x.weeks.length > 3 ? `${x.weeks.length} WEEKS FLIP` : `WEEK${x.weeks.length > 1 ? 'S' : ''} ${x.weeks.join(', ')}`, { max: win.b[2] }); wk.b[0] = win.b[0] + (win.b[2] - wk.b[2]) / 2; if (win.a?.OPACITY) wk.a = { OPACITY: win.a.OPACITY.map((q) => [...q]) }; card.k.push(wk);
+    }
+    for (const p of C.all(/^Photo/)) setPhoto(p, x.pid, F); }); });
   const tr = S.one('Track'); if (tr && n < 4) { const h = 124 * n + 10; const q = h / tr.b[3]; tr.b = [...tr.b]; tr.b[3] = h; if (tr.a?.TRANSLATION_Y) tr.a.TRANSLATION_Y = tr.a.TRANSLATION_Y.map(([t, v, e]) => [t, v * q, e]); }
   const j = S.all('Joke').find((x) => x.T); const same = r.every((x) => rec(x.out) === rec(r[0].out)); const top = maxBy(r, (x) => x.out.W); if (j) { S.text(j, n === 1 ? 'One small change. One big if.' : same ? `Every road leads to ${rec(r[0].out)}.` : `Best one gets you to ${rec(top.out)}.`); if (n < 4) j.b[1] = Math.min(j.b[1], 164 + 124 * n + 30); }
 } };
