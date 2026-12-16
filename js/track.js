@@ -4,7 +4,7 @@
 import { META } from './meta.js';
 
 /** Your GoatCounter code: the "name" in name.goatcounter.com. Empty means nothing is counted or loaded. */
-const SITE = '';
+const SITE = 'joelsp19';
 export const counting = !!SITE;
 
 const waiting = [];
