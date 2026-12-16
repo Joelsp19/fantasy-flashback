@@ -1,0 +1,10 @@
+{
+  "name": "fantasy-flashback",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Spotify Wrapped-style season recap for Sleeper fantasy football leagues",
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs"
+  }
+}

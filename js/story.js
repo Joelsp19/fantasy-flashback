@@ -1,0 +1,88 @@
+// The story player: one scene at a time, with the controls drawn on top.
+//   the story is told in order, so every gesture (sideways or up and down) moves one slide
+import { W, H, PALETTE } from './scene.js';
+import { META } from './meta.js';
+import { track } from './track.js';
+
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const color = (c) => (c?.[0] === '$' ? PALETTE[c.slice(1)] : c);
+
+export class Story {
+  constructor(root, deck, { onClose, onChange, onShare, video, start = { g: 0, d: 0 } } = {}) {
+    Object.assign(this, { root, deck, onClose, onChange, onShare, video }); this.groups = deck.groups; this.token = 0; this.key = null; this.calm = matchMedia('(prefers-reduced-motion: reduce)');
+    root.innerHTML = `
+      <div class="story">
+        <div class="frame">
+          <div class="stage"></div>
+          <div class="chrome" data-theme="light">
+            <div class="progress" role="progressbar" aria-label="Story progress" aria-valuemin="1" aria-valuemax="${this.groups.length}">${this.groups.map(() => '<i></i>').join('')}</div>
+            <div class="chapter"></div>
+            <button class="send" aria-label="Save or share this slide"><svg viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5M6 12H4v9h16v-9h-2"/></svg></button>
+            <button class="close" aria-label="Close story"><svg viewBox="0 0 16 16"><path d="M1 1l14 14M15 1L1 15"/></svg></button>
+            <div class="foot"><div class="dots"></div><div class="pair"><a class="next watch" target="_blank" rel="noopener noreferrer" hidden>Watch the real play ↗</a><button class="next main"></button></div></div>
+          </div>
+        </div>
+        <div class="side"><button class="up" aria-label="Previous slide">↑</button><button class="down" aria-label="Next slide">↓</button></div>
+        <div class="say" aria-live="polite"></div>
+      </div>`;
+    const q = (s) => root.querySelector(s); this.el = { story: q('.story'), frame: q('.frame'), stage: q('.stage'), chrome: q('.chrome'), bars: [...root.querySelectorAll('.progress i')], bar: q('.progress'), chapter: q('.chapter'), dots: q('.dots'), next: q('.main'), watch: q('.watch'), up: q('.up'), down: q('.down'), say: q('.say') };
+    this.bind(); this.fit(); const g = clamp(start.g, 0, this.groups.length - 1); this.go(g, clamp(start.d, 0, this.groups[g].length - 1));
+  }
+
+  fit() { // keep the 390 x 844 picture whole on any screen
+    const w = this.el.story.clientWidth, h = this.el.story.clientHeight; if (!w || !h) return; const s = Math.min(w / W, h / H); Object.assign(this.el.frame.style, { transform: `translate(${(w - W * s) / 2}px,${(h - H * s) / 2}px) scale(${s})` });
+  }
+
+  bind() {
+    const { story, next, up, down } = this.el; this.offs = []; const on = (t, e, f, o) => { t.addEventListener(e, f, o); this.offs.push(() => t.removeEventListener(e, f, o)); };
+    on(window, 'resize', () => this.fit()); this.root.querySelector('.send').onclick = () => this.share(); this.root.querySelector('.close').onclick = () => this.onClose?.(); up.onclick = () => this.step(-1); down.onclick = () => this.step(1); next.onclick = () => (this.key === '12.2' ? this.share() : this.step(1));
+    this.el.watch.onclick = () => track('watch-real-play'); on(window, 'keyup', (e) => { if (e.key === 'PrintScreen') track('screenshot', this.key); }); // the only screenshot a web page can notice
+    on(window, 'keydown', (e) => {
+      if (this.sheet || e.metaKey || e.ctrlKey || e.altKey) return; if (e.key === ' ' && e.target.closest?.('button')) return;
+      const f = { ArrowRight: () => this.step(1), ' ': () => this.step(1), ArrowLeft: () => this.step(-1), ArrowDown: () => this.step(1), PageDown: () => this.step(1), ArrowUp: () => this.step(-1), PageUp: () => this.step(-1), Escape: () => this.onClose?.() }[e.key]; if (f) { e.preventDefault(); f(); }
+    });
+    let from = null; on(story, 'pointerdown', (e) => { from = e.isPrimary ? [e.clientX, e.clientY] : null; }); on(story, 'pointercancel', () => { from = null; });
+    on(story, 'pointerup', (e) => {
+      if (!from) return; const dx = e.clientX - from[0], dy = e.clientY - from[1]; from = null; const act = document.elementsFromPoint(e.clientX, e.clientY).find((n) => n.dataset?.action); if (e.target.closest('button, a')) return; const far = Math.max(Math.abs(dx), Math.abs(dy));
+      if (far > 36) { this.step((Math.abs(dy) > Math.abs(dx) ? dy : dx) < 0 ? 1 : -1); return; } if (far > 12) return; if (act) { this.share(); return; }
+      const r = this.el.frame.getBoundingClientRect(); this.step(e.clientX - r.left < r.width * 0.28 ? -1 : 1);
+    });
+    let lock = 0, sum = 0, seen = 0; on(story, 'wheel', (e) => { // one step per gesture
+      e.preventDefault(); const now = performance.now(); if (now - seen > 180) sum = 0; const quiet = now - seen > 120; seen = now; if (now < lock && !quiet) return; if (now < lock - 400) return; const side = Math.abs(e.deltaX) > Math.abs(e.deltaY); sum += side ? e.deltaX : e.deltaY; if (Math.abs(sum) < 40) return; const way = sum > 0 ? 1 : -1; sum = 0; lock = now + 900; this.step(way);
+    }, { passive: false });
+  }
+  destroy() { this.sheet?.(); this.offs.forEach((f) => f()); this.token++; this.now?.parts.forEach((p) => p.scene.stop()); this.root.innerHTML = ''; }
+
+  step(way) { // through every slide in order
+    const d = this.d + way; if (this.groups[this.g][d]) return this.go(this.g, d); const g = this.g + way; if (!this.groups[g]) return this.nudge(way); return this.go(g, way > 0 ? 0 : this.groups[g].length - 1);
+  }
+  nudge(way) { this.el.stage.animate([{ transform: 'none' }, { transform: `translateY(${-way * 14}px)` }, { transform: 'none' }], { duration: 260, easing: 'ease-out' }); }
+
+  async go(g, d) {
+    const key = this.groups[g][d]; if (key === this.key) return; const was = this.key; const ids = this.deck.keys; const ahead = was != null && ids.indexOf(key) > ids.indexOf(was); const token = ++this.token; this.g = g; this.d = d; this.key = key; this.onChange?.(g, d);
+    let slide; try { slide = await this.deck.get(key, was != null && ahead ? was : null); } catch (e) { console.error(e); if (token === this.token) { this.el.say.textContent = ''; this.el.story.classList.add('stuck'); this.el.chapter.textContent = 'Couldn’t load this slide. Try the next one.'; } return; }
+    if (token !== this.token) return; this.el.story.classList.remove('stuck'); const old = [...this.el.stage.children]; this.now?.parts.forEach((p) => p.scene.stop()); this.now = slide; const parts = slide.parts; const back = was != null && !ahead; const quiet = this.calm.matches || back;
+    for (const p of parts) for (const b of p.scene.el.querySelectorAll('[data-action]')) b.setAttribute('role', 'button');
+    const show = (i) => {
+      const p = parts[i]; const end = i === parts.length - 1; this.el.stage.append(p.scene.el); if (quiet) p.scene.finish(); else p.scene.seek(i || ahead ? 0 : was == null && key !== '1.1' ? Math.min(p.sw, p.dur) : 0);
+      const clear = () => token === this.token && [...this.el.stage.children].forEach((c) => { if (c !== p.scene.el) c.remove(); });
+      if (quiet && old.length) p.scene.el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220 }).finished.then(clear, () => {}); else clear();
+      if (quiet) { if (!end) { show(i + 1); return; } this.controls(slide, p.bg); return; }
+      const t0 = p.scene.t; this.later(Math.max(0, p.sw - t0), () => { if (token === this.token) this.controls(slide, p.bg); }, p.scene); p.scene.play(t0, () => { if (token !== this.token) return; if (!end) show(i + 1); });
+    };
+    if (quiet && parts.length > 1) parts.shift(); show(0); this.el.say.textContent = slide.meta.name; setTimeout(() => { if (token === this.token) { track('slide', key); if (n == null) track('story/finished'); } }, 1000); /* not the ones tapped straight past */ this.marks(slide); const n = ids[ids.indexOf(key) + 1]; setTimeout(() => { if (token === this.token) this.deck.prepare(n, key); }, 350);
+  }
+  later(sec, f, scene) { const at = scene.t + sec; const t = setInterval(() => { if (scene.t >= at - 0.02 || !scene.playing) { clearInterval(t); f(); } }, 30); if (!sec) { clearInterval(t); f(); } }
+
+  marks(slide) { // progress, dots and button
+    const { bars, bar, dots, next, up, down, chapter } = this.el; bars.forEach((b, i) => b.classList.toggle('on', i <= this.g)); bar.setAttribute('aria-valuenow', this.g + 1); const n = this.groups[this.g].length; dots.innerHTML = n > 1 ? this.groups[this.g].map((_, i) => `<i class="${i === this.d ? 'on' : ''}"></i>`).join('') : '';
+    const t = slide.key === '12.2' ? 'Share this play' : this.deck.button(slide.key); next.textContent = t || ''; next.hidden = !t || /^13\.[567]$/.test(slide.key); chapter.textContent = slide.meta.label ? slide.meta.label.replace(/^\d+/, String(this.groups.slice(0, this.g + 1).filter((x) => META[x[0]].label).length + 2).padStart(2, '0')) : ''; up.disabled = this.g === 0 && this.d === 0; down.disabled = this.g === this.groups.length - 1 && this.d === n - 1; next.disabled = false; const tape = slide.key === '12.2' && this.video; this.el.watch.hidden = !tape; if (tape) this.el.watch.href = this.video;
+    const own = slide.parts[slide.parts.length - 1].scene.el.querySelector('[data-action]'); this.el.chrome.classList.toggle('shares', !!own);
+  }
+  controls(slide, bg) { this.el.chrome.dataset.theme = slide.meta.theme; this.el.story.style.backgroundColor = color(bg); document.querySelector('meta[name=theme-color]')?.setAttribute('content', color(bg)); }
+
+  share() { // the panel sits on top; keys and swipes wait until it closes
+    if (this.sheet) return; const now = this.now?.parts.at(-1)?.scene; const was = now?.playing; now?.stop();
+    this.sheet = this.onShare(this.key, () => { this.sheet = null; if (was && this.now?.parts.at(-1)?.scene === now) now.play(now.t); });
+  }
+}

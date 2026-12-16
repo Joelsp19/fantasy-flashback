@@ -1,0 +1,284 @@
+// Normalizes raw Sleeper data into a model every analytics module can share.
+
+export const SLOT_ELIGIBILITY = {
+  QB: ['QB'], RB: ['RB'], WR: ['WR'], TE: ['TE'], K: ['K'], DEF: ['DEF'],
+  FLEX: ['RB', 'WR', 'TE'], SUPER_FLEX: ['QB', 'RB', 'WR', 'TE'], REC_FLEX: ['WR', 'TE'],
+  WRRB_FLEX: ['RB', 'WR'], DL: ['DL'], LB: ['LB'], DB: ['DB'], IDP_FLEX: ['DL', 'LB', 'DB'],
+};
+const NON_STARTING = new Set(['BN', 'IR', 'TAXI']);
+
+export const sum = (a) => a.reduce((s, x) => s + (x || 0), 0);
+export const mean = (a) => (a.length ? sum(a) / a.length : 0);
+export const sd = (a) => { if (a.length < 2) return 0; const m = mean(a); return Math.sqrt(sum(a.map(x => (x - m) ** 2)) / (a.length - 1)); };
+export const pct = (a, p) => { if (!a.length) return 0; const s = [...a].sort((x, y) => x - y); const i = (s.length - 1) * p; const lo = Math.floor(i); return s[lo] + (s[Math.ceil(i)] - s[lo]) * (i - lo); };
+export const r1 = (x) => Math.round(x * 10) / 10;
+export const r2 = (x) => Math.round(x * 100) / 100;
+export const maxBy = (arr, f) => arr.reduce((b, x) => (b == null || f(x) > f(b) ? x : b), null);
+export const minBy = (arr, f) => arr.reduce((b, x) => (b == null || f(x) < f(b) ? x : b), null);
+export const groupCount = (arr, f) => { const m = new Map(); for (const x of arr) { const k = f(x); if (k != null) m.set(k, (m.get(k) || 0) + 1); } return m; };
+
+function ageOn(birth, season) {
+  if (!birth) return null;
+  const b = new Date(birth);
+  const ref = new Date(`${season}-10-15`);
+  return (ref - b) / (365.25 * 24 * 3600 * 1000);
+}
+
+export function buildModel(raw) {
+  const { league, season } = raw;
+  const ss = league.scoring_settings || {};
+  const slots = (league.roster_positions || []).filter(s => !NON_STARTING.has(s));
+  const pws = Number(league.settings.playoff_week_start) || 99;
+  const weeks = raw.scoredWeeks;
+  const regWeeks = weeks.filter(w => w < pws);
+  const playoffWeeks = weeks.filter(w => w >= pws);
+  const playoffTeamsN = Number(league.settings.playoff_teams) || 0;
+  const medianGames = Number(league.settings.league_average_match) === 1;
+
+  // ---------- teams ----------
+  const userById = Object.fromEntries(raw.users.map(u => [u.user_id, u]));
+  const teams = {};
+  for (const r of raw.rosters) {
+    const u = userById[r.owner_id] || {};
+    const manager = u.display_name || `Team ${r.roster_id}`;
+    teams[r.roster_id] = {
+      rid: r.roster_id, ownerId: r.owner_id, manager,
+      name: ((u.metadata && u.metadata.team_name) || manager).trim(),
+      avatar: u.metadata?.avatar || (u.avatar ? `https://sleepercdn.com/avatars/thumbs/${u.avatar}` : null),
+      finalPlayers: r.players || [], reserve: r.reserve || [],
+      faabUsed: r.settings?.waiver_budget_used || 0,
+    };
+  }
+  const rids = Object.keys(teams).map(Number).sort((a, b) => a - b);
+  const n = rids.length;
+
+  // ---------- players ----------
+  const players = {};
+  const P = (id) => {
+    if (!players[id]) {
+      const d = raw.playerDict[id];
+      players[id] = d
+        ? { id, name: d[0], pos: d[1], team: d[2], age: ageOn(d[3], season), yexp: d[4], positions: (d[5] || d[1] || '').split('/') }
+        : { id, name: isNaN(id) ? `${id} D/ST` : `Player ${id}`, pos: isNaN(id) ? 'DEF' : '?', team: isNaN(id) ? id : null, age: null, yexp: null, positions: [isNaN(id) ? 'DEF' : '?'] };
+    }
+    return players[id];
+  };
+  // Stats rows carry player info too; use them to fill gaps in the dictionary.
+  const statRow = {}; const byeTeams = {}; const gameDay = {};
+  const nflTeamsAll = new Set();
+  for (const w of Object.keys(raw.stats)) {
+    const rows = raw.stats[w] || [];
+    statRow[w] = {};
+    const present = new Set();
+    for (const row of rows) {
+      if (!row || !row.player_id) continue;
+      statRow[w][row.player_id] = row;
+      if (row.team) { present.add(row.team); nflTeamsAll.add(row.team); }
+      const p = P(row.player_id);
+      if (row.player && (p.pos === '?' || p.name.startsWith('Player '))) {
+        p.name = row.player.position === 'DEF' ? `${row.player.first_name} ${row.player.last_name}` : `${row.player.first_name} ${row.player.last_name}`;
+        p.pos = row.player.position; p.positions = row.player.fantasy_positions || [p.pos];
+        if (p.yexp == null && row.player.years_exp != null) p.yexp = row.player.years_exp;
+      }
+      if (row.team && row.date) { gameDay[w] = gameDay[w] || {}; gameDay[w][row.team] = new Date(`${row.date}T12:00:00`).getDay(); }
+    }
+    byeTeams[w] = present;
+  }
+  for (const w of Object.keys(byeTeams)) {
+    const present = byeTeams[w];
+    byeTeams[w] = new Set([...nflTeamsAll].filter(t => !present.has(t)));
+  }
+  // Years of experience in the dictionary are "now"; shift them back to the analysed season.
+  const nowSeason = Number(raw.state?.season || season);
+  const yexpShift = Math.max(0, nowSeason - Number(season));
+
+  const scoreStats = (st) => {
+    if (!st) return 0;
+    let t = 0;
+    for (const k in ss) if (st[k] != null) t += st[k] * ss[k];
+    return t;
+  };
+
+  // ---------- points / projections ----------
+  const pts = {}; const proj = {};
+  for (const w of weeks) {
+    pts[w] = {}; proj[w] = {};
+    for (const [pid, row] of Object.entries(statRow[w] || {})) pts[w][pid] = r2(scoreStats(row.stats));
+    for (const [pid, st] of Object.entries(raw.projections[w] || {})) {
+      const v = scoreStats(st);
+      if (v) proj[w][pid] = r2(v);
+    }
+    // League-scored points from matchups are authoritative for rostered players.
+    for (const m of raw.matchups[w] || []) for (const [pid, v] of Object.entries(m.players_points || {})) pts[w][pid] = v;
+  }
+  const hasStats = Object.keys(raw.stats).length > 0;
+  const hasProj = Object.keys(raw.projections).length > 0;
+  const ptsOf = (pid, w) => pts[w]?.[pid] ?? 0;
+  const projOf = (pid, w) => proj[w]?.[pid] ?? 0;
+  const played = (pid, w) => { const r = statRow[w]?.[pid]; return !!(r && (r.stats?.gp || r.stats?.gms_active || r.stats?.off_snp || r.stats?.st_snp)); };
+  const teamOfPlayer = (pid, w) => statRow[w]?.[pid]?.team || P(pid).team;
+  const onBye = (pid, w) => { const t = teamOfPlayer(pid, w); return t ? !!byeTeams[w]?.has(t) : false; };
+
+  // ---------- lineup optimizer ----------
+  const slotOrder = [...slots].sort((a, b) => (SLOT_ELIGIBILITY[a]?.length || 9) - (SLOT_ELIGIBILITY[b]?.length || 9));
+  const eligible = (pid, slot) => { const el = SLOT_ELIGIBILITY[slot] || [slot]; return P(pid).positions.some(p => el.includes(p)); };
+  /** Greedy fill of the most restrictive slots first; optimal for standard nested slot rules. */
+  function bestLineup(cands, val) {
+    const used = new Set(); const picks = []; let total = 0;
+    for (const slot of slotOrder) {
+      let best = null; let bv = -Infinity;
+      for (const pid of cands) {
+        if (used.has(pid) || !eligible(pid, slot)) continue;
+        const v = val(pid);
+        if (v > bv) { bv = v; best = pid; }
+      }
+      if (best != null) { used.add(best); picks.push({ slot, pid: best }); total += bv; }
+    }
+    return { total, picks, ids: [...used] };
+  }
+
+  // ---------- team weeks ----------
+  const tw = {}; rids.forEach(r => { tw[r] = {}; });
+  const ownership = {}; // week -> pid -> rid
+  for (const w of weeks) {
+    ownership[w] = {};
+    const ms = raw.matchups[w] || [];
+    const byMid = {};
+    for (const m of ms) {
+      if (!teams[m.roster_id]) continue;
+      for (const pid of m.players || []) ownership[w][pid] = m.roster_id;
+      const starters = (m.starters || []).filter(p => p && p !== '0');
+      const bench = (m.players || []).filter(p => !starters.includes(p)); // the IR list is only known for today, so it can't be applied to past weeks
+      const opt = bestLineup(m.players || [], pid => ptsOf(pid, w));
+      const projected = sum(starters.map(p => projOf(p, w)));
+      tw[m.roster_id][w] = {
+        week: w, rid: m.roster_id, pts: m.points || 0, mid: m.matchup_id, opp: null, oppPts: null, result: null,
+        starters, players: m.players || [], bench, optimal: Math.max(opt.total, m.points || 0), optimalIds: opt.ids,
+        projected, benchPts: sum(bench.map(p => ptsOf(p, w))), isPlayoff: w >= pws,
+      };
+      if (m.matchup_id != null) (byMid[m.matchup_id] = byMid[m.matchup_id] || []).push(m.roster_id);
+    }
+    for (const pair of Object.values(byMid)) {
+      if (pair.length !== 2) continue;
+      const [a, b] = pair; const A = tw[a][w]; const B = tw[b][w];
+      A.opp = b; B.opp = a; A.oppPts = B.pts; B.oppPts = A.pts;
+      A.result = A.pts > B.pts ? 'W' : A.pts < B.pts ? 'L' : 'T';
+      B.result = B.pts > A.pts ? 'W' : B.pts < A.pts ? 'L' : 'T';
+    }
+    // weekly rank by points (1 = best)
+    const sorted = rids.filter(r => tw[r][w]).sort((a, b) => tw[b][w].pts - tw[a][w].pts);
+    sorted.forEach((r, i) => { tw[r][w].rank = i + 1; });
+    const med = sorted.length ? (tw[sorted[Math.floor((sorted.length - 1) / 2)]][w].pts + tw[sorted[Math.ceil((sorted.length - 1) / 2)]][w].pts) / 2 : 0;
+    for (const r of sorted) tw[r][w].median = med;
+  }
+
+  // ---------- standings ----------
+  function recordOf(rid, weekList = regWeeks, ptsOverride = null) {
+    let W = 0, L = 0, T = 0, PF = 0, PA = 0;
+    for (const w of weekList) {
+      const t = tw[rid][w]; if (!t) continue;
+      const my = ptsOverride ? ptsOverride(rid, w) : t.pts;
+      PF += my;
+      if (t.opp != null) {
+        const op = ptsOverride ? ptsOverride(t.opp, w) : t.oppPts;
+        PA += op;
+        if (my > op) W++; else if (my < op) L++; else T++;
+      }
+      if (medianGames && !t.isPlayoff) {
+        const all = rids.filter(r => tw[r][w]).map(r => (ptsOverride ? ptsOverride(r, w) : tw[r][w].pts)).sort((a, b) => a - b);
+        const med = (all[Math.floor((all.length - 1) / 2)] + all[Math.ceil((all.length - 1) / 2)]) / 2;
+        if (my > med) W++; else if (my < med) L++; else T++;
+      }
+    }
+    return { W, L, T, PF: r2(PF), PA: r2(PA), pct: (W + T / 2) / Math.max(1, W + L + T) };
+  }
+  function standings(ptsOverride = null) {
+    const recs = rids.map(r => ({ rid: r, ...recordOf(r, regWeeks, ptsOverride) }));
+    recs.sort((a, b) => b.pct - a.pct || b.PF - a.PF);
+    recs.forEach((x, i) => { x.seed = i + 1; });
+    return recs;
+  }
+  const stand = standings();
+  const seedOf = Object.fromEntries(stand.map(s => [s.rid, s.seed]));
+  const records = Object.fromEntries(stand.map(s => [s.rid, s]));
+
+  // ---------- playoffs / placement ----------
+  const wb = raw.winnersBracket || [];
+  const bracketTeams = new Set(wb.flatMap(g => [g.t1, g.t2]).filter(x => typeof x === 'number'));
+  const playoffTeams = bracketTeams.size ? bracketTeams : new Set(stand.slice(0, playoffTeamsN).map(s => s.rid));
+  const place = {};
+  for (const g of wb) {
+    if (!g.p || g.w == null) continue;
+    place[g.w] = g.p; place[g.l] = g.p + 1;
+  }
+  const leftover = stand.filter(s => !place[s.rid]).sort((a, b) => (playoffTeams.has(b.rid) - playoffTeams.has(a.rid)) || a.seed - b.seed);
+  const taken = new Set(Object.values(place));
+  let nextPlace = 1;
+  const playoffsDone = Object.keys(place).length > 0;
+  for (const s of leftover) {
+    while (taken.has(nextPlace)) nextPlace++;
+    place[s.rid] = playoffsDone ? nextPlace : s.seed;
+    taken.add(nextPlace);
+  }
+  const champion = wb.find(g => g.p === 1)?.w ?? null;
+  const roundWeek = (r) => {
+    const rt = Number(league.settings.playoff_round_type) || 0;
+    if (rt === 1) return pws + (r - 1) * 2; // two-week rounds: use first week
+    if (rt === 2 && r === Math.max(...wb.map(g => g.r))) return pws + (r - 1);
+    return pws + r - 1;
+  };
+  const playoffGames = (rid) => wb.filter(g => g.t1 === rid || g.t2 === rid).sort((a, b) => a.r - b.r).map(g => ({
+    round: g.r, week: roundWeek(g.r), opp: g.t1 === rid ? g.t2 : g.t1, won: g.w === rid, decided: g.w != null, p: g.p,
+    pts: tw[rid][roundWeek(g.r)]?.pts, oppPts: tw[g.t1 === rid ? g.t2 : g.t1]?.[roundWeek(g.r)]?.pts,
+  }));
+
+  // ---------- transactions ----------
+  const txs = raw.transactions.map(t => ({
+    id: t.transaction_id, type: t.type, status: t.status, week: t.leg, leg: t.leg, created: (t.status === 'complete' && t.status_updated) || t.created, // when it went through, not when it was asked for
+   
+    rids: t.roster_ids || [], adds: t.adds || {}, drops: t.drops || {}, picks: t.draft_picks || [],
+    bid: t.settings?.waiver_bid ?? null, creator: t.creator, notes: t.metadata?.notes || '',
+  })).sort((a, b) => a.created - b.created);
+  // Sleeper stamps a move with the week it was made in (`leg`), but a Tuesday move belongs to
+  // the next game. `week` becomes the first week the change shows up on an actual roster.
+  const onRoster = (rid, pid, w) => !!tw[rid]?.[w]?.players.includes(pid);
+  const effective = (t) => {
+    for (const [pid, r] of Object.entries(t.adds)) { if (onRoster(r, pid, t.leg) && !onRoster(r, pid, t.leg - 1)) return t.leg; if (!onRoster(r, pid, t.leg) && onRoster(r, pid, t.leg + 1)) return t.leg + 1; }
+    for (const [pid, r] of Object.entries(t.drops)) { if (onRoster(r, pid, t.leg - 1) && !onRoster(r, pid, t.leg)) return t.leg; if (onRoster(r, pid, t.leg) && !onRoster(r, pid, t.leg + 1) && tw[r]?.[t.leg + 1]) return t.leg + 1; }
+    return null;
+  };
+  txs.forEach(t => { t.eff = effective(t); });
+  for (const t of txs) {
+    if (t.eff == null) { // came and went between games, or a claim that failed: go by the moves made around the same time
+      const near = minBy(txs.filter(x => x.eff != null && x.leg === t.leg), x => Math.abs(x.created - t.created));
+      t.week = near ? near.eff : t.leg;
+    } else t.week = t.eff;
+  }
+  const done = txs.filter(t => t.status === 'complete');
+  const trades = done.filter(t => t.type === 'trade');
+
+  // draft
+  const picks = (raw.draftPicks || []).map(p => ({ pid: p.player_id, pick: p.pick_no, round: p.round, rid: p.roster_id, keeper: !!p.is_keeper }));
+  const draftByPid = Object.fromEntries(picks.map(p => [p.pid, p]));
+
+  // season fantasy points per player (all weeks, regular season + playoffs)
+  const seasonPts = (pid, fromWeek = 1, toWeek = 99) => sum(weeks.filter(w => w >= fromWeek && w <= toWeek).map(w => ptsOf(pid, w)));
+  const gamesPlayed = (pid, fromWeek = 1, toWeek = 99) => weeks.filter(w => w >= fromWeek && w <= toWeek && (played(pid, w) || ptsOf(pid, w) !== 0)).length;
+
+  // player-on-team spans: for each roster, weeks a player was rostered / started
+  const rosteredWeeks = (rid, pid) => weeks.filter(w => tw[rid][w]?.players.includes(pid));
+  const startedWeeks = (rid, pid) => weeks.filter(w => tw[rid][w]?.starters.includes(pid));
+
+  const name = (pid) => P(pid).name;
+  const pos = (pid) => P(pid).pos;
+  const teamName = (rid) => teams[rid]?.name || `Team ${rid}`;
+  const yexpAt = (pid) => { const y = P(pid).yexp; return y == null ? null : Math.max(0, y - yexpShift); };
+
+  return {
+    raw, league, season, ss, slots, pws, weeks, regWeeks, playoffWeeks, playoffTeamsN, medianGames,
+    teams, rids, n, players, P, name, pos, teamName, statRow, byeTeams, gameDay, pts, proj, ptsOf, projOf, played, onBye,
+    teamOfPlayer, hasStats, hasProj, scoreStats, bestLineup, eligible, tw, ownership, recordOf, standings, stand, seedOf,
+    records, playoffTeams, place, champion, playoffGames, txs, done, trades, picks, draftByPid, seasonPts, gamesPlayed,
+    rosteredWeeks, startedWeeks, yexpAt, isCurrent: raw.isCurrent, history: raw.history,
+  };
+}
