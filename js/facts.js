@@ -1,6 +1,7 @@
 // The story's facts: everything the slides say about one manager, worked out once.
 import { sum, mean, maxBy, minBy } from './model.js';
 import { rankOf } from './analytics.js';
+import { buildInjuries } from './injuries.js';
 import { rec, ord, f1, f0 } from './bindkit.js';
 
 const PLAIN = /[^\p{L}\p{N}\p{P}\p{Zs}+$]/gu; // emoji don't exist in the display fonts
@@ -30,6 +31,8 @@ export function buildFacts(C, rid, plays = null) {
   const firstOut = M.stand[F.N]; F.clear = firstOut ? (F.R.W + F.R.T / 2) - (firstOut.W + firstOut.T / 2) : 0;
   const lgAvg = mean(M.rids.flatMap((r) => M.regWeeks.filter((w) => M.tw[r][w]).map((w) => M.tw[r][w].pts)));
   F.gap = T.mean - lgAvg; F.gamesN = games(F.R);
+
+  F.inj = C.inj || (C.inj = buildInjuries(M, C.injuries));
 
   // ----- pickups, by points they started for you after you added them
   const firsts = {}; for (const a of T.tx.adds) if (!(a.pid in firsts)) firsts[a.pid] = a;
@@ -139,7 +142,7 @@ function trophies(F) {
     { art: 'clover', name: 'Robbed', spare: 1, v: (r) => (A[r].luck < -0.2 ? -A[r].luck : null), why: (r) => `−${f1(-A[r].luck)} WINS FROM LUCK`, joke: (r) => [`You were owed\n${f1(-A[r].luck)} more wins.`, 'THE SCHEDULE HAS A GRUDGE'] },
     { art: 'cart', name: 'Bench Hoarder', spare: 1, v: (r) => A[r].leftBehind, why: (r) => `${f0(A[r].leftBehind)} LEFT ON THE BENCH`, joke: (r) => [`${f0(A[r].leftBehind)} points,\nsafe on your bench.`, 'JUST IN CASE'] },
     { art: 'star', name: 'Old Reliable', spare: 1, v: (r) => -A[r].cv, why: (r) => `${f1(A[r].mean)} A WEEK, STEADY`, joke: ['Same score every week.\nOddly soothing.', 'YOU COULD SET A WATCH'] },
-    { art: 'bottle', name: 'Field Hospital', spare: 1, v: (r) => A[r].injuryWeeks, why: (r) => `${A[r].injuryWeeks} WEEKS LOST HURT`, joke: (r) => [`${A[r].injuryWeeks} weeks lost\nto injuries.`, 'GET WELL SOON, EVERYONE'] },
+    { art: 'bottle', name: 'Field Hospital', spare: 1, v: (r) => F.inj.team[r].weeks || null, why: (r) => `${F.inj.team[r].weeks} WEEKS LOST HURT`, joke: (r) => [`${F.inj.team[r].weeks} weeks lost\nto injuries.`, 'GET WELL SOON, EVERYONE'] },
     { art: 'gem', name: 'Deal Maker', spare: 1, v: (r) => A[r].tradeDetails.length || null, why: (r) => `${A[r].tradeDetails.length} TRADE${A[r].tradeDetails.length === 1 ? '' : 'S'}`, joke: ['Always one text away\nfrom a deal.', 'WHO’S AVAILABLE?'] },
     { art: 'chute', name: 'Safe Hands', spare: 1, v: (r) => (C.prof[r].football ? -C.prof[r].football.rec_drop : null), why: (r) => `JUST ${f0(C.prof[r].football.rec_drop)} DROPS`, joke: ['Your receivers\nactually catch it.', 'RARE. CHERISH IT.'] },
     { art: 'stopwatch', name: 'Deep Roster', spare: 1, v: (r) => A[r].uniqueStarters, why: (r) => `${A[r].uniqueStarters} DIFFERENT STARTERS`, joke: (r) => [`${A[r].uniqueStarters} different starters.\nEveryone gets a turn.`, 'NEXT MAN UP'] },

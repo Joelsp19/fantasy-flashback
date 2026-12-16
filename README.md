@@ -1,7 +1,7 @@
 # Fantasy Flashback
 
 A mobile-first, animated story recap of a **Sleeper** fantasy football season. Enter a league ID
-(or look one up by username), pick a team, and tap through up to 46 slides: the season, personal
+(or look one up by username), pick a team, and tap through up to 48 slides: the season, personal
 stats, manager skills, the draft, players, team identity, the league, luck, the multiverse, the play
 of the year, the league's people, fantasy DNA, and pictures to share.
 
@@ -33,6 +33,8 @@ Navigation: the story runs in order, one slide at a time. Tap, swipe left or up,
 | `js/multiverse.js` | Playoff odds (Monte Carlo), alternate schedules, counterfactual "what if" engine, champion decider, Fantasy DNA, social network |
 | `js/facts.js` | Everything the slides say about one manager: turning point, trophies, play of the year, best pickup… |
 | `js/slides-a.js` … `slides-e.js` | Fill each designed slide with that manager's numbers, names, photos and copy. `when` skips a slide that has nothing to say |
+| `js/slides-f.js` | The two slides drawn in code instead of Figma: the injury report and the roster timeline |
+| `js/injuries.js` | Weeks lost to injury, and averages dragged down by games a player left hurt |
 | `js/bindkit.js` | Helpers for that: set text, swap photos, resize bars, redraw lines, shift timing |
 | `js/scene.js` | Plays a slide: a layer tree with keyframes, exported from the Figma design |
 | `js/deck.js` | Picks the slides, joins each one to the slide before it, loads ahead |
@@ -42,7 +44,8 @@ Navigation: the story runs in order, one slide at a time. Tap, swipe left or up,
 | `js/paint.js`, `js/share.js` | Draw a finished slide as a 1170×2532 image, and the panel to save or share it |
 | `data/scenes/*.json` | The 46 designed slides plus the trophy art |
 | `data/plays/<season>.json` | The biggest plays of each week, from nflverse |
-| `tools/build-plays.py` | Rebuilds the plays file |
+| `data/injuries/<season>.json` | IR lists, injury reports and games left early, from nflverse |
+| `tools/build-plays.py` | Rebuilds the plays and injuries files |
 
 ## Play of the year
 
@@ -93,8 +96,12 @@ League IDs, team names and usernames are never sent.
   "Forbidden Partnership" can't be computed), slot vs outside alignment and routes run. Those are left
   out rather than invented. Completed trades and failed waiver
   claims *are* used.
-- **Injuries** are inferred: a rostered player averaging 7+ points who didn't play in a non-bye week.
-  Injury tax = the player's points-per-game for each missed week (an estimate).
+- **Injuries** come from official injury reports and IR lists. A lost week is one where a player on the roster
+  was on IR, PUP or the injury report, and didn't play. Only players who matter count: 7+ points a game, or
+  drafted in the first eight rounds. Points lost = their usual score for each of those weeks (an estimate).
+  "Left early" means under 60% of their usual snaps, and either the play-by-play says they were hurt or they
+  were out or on IR the next game. Seasons without an injuries file skip the injury report slide, and the
+  timeline marks weeks a regular didn't play as "Missed".
 - **Monday Night Miracles / garbage time** use each NFL game's date to split pre-Monday and Monday scoring.
 - **Multiverse:** opponents' scores never change unless the scenario touches their roster; lineups in
   alternate timelines follow Sleeper projections (no hindsight); an added player starts only if they

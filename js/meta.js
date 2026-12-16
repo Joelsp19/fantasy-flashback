@@ -29,6 +29,7 @@ export const META = {
   '10.1': {theme: "dark", btn: "Next →", label: "07 · Your League", name: "Life isn’t fair"},
   '10.2': {theme: "dark", btn: "Next →", label: "07 · Your League", name: "Most-traveled player"},
   '10.3': {theme: "dark", btn: "Next →", label: "07 · Your League", name: "League insights"},
+  '10.6': {theme: "dark", btn: "Next →", label: "07 · Your League", name: "The injury report"},
   '10.4': {theme: "light", btn: "Next →", label: "07 · Your League", name: "The trophy case"},
   '10.5': {theme: "light", btn: "Feeling lucky? →", label: "07 · Your League", name: "Your trophy"},
   '11.1': {theme: "dark", btn: "Next →", label: "08 · Luck", name: "If you played everyone"},
@@ -46,4 +47,5 @@ export const META = {
   '13.5': {theme: "dark", label: "13 · Share Your Season", name: "Your share card"},
   '13.6': {theme: "light", label: "13 · Share Your Season", name: "Season receipt"},
   '13.7': {theme: "light", label: "13 · Share Your Season", name: "Festival poster"},
+  '13.8': {theme: "dark", label: "13 · Share Your Season", name: "Roster timeline"},
 };

@@ -1,12 +1,14 @@
 // Puts the story together for one manager: which slides there are, and each slide's moving scene.
 import { Scene, clone, find, freeze, valueAt } from './scene.js';
 import { Scope, broken } from './bindkit.js';
-import A from './slides-a.js'; import B from './slides-b.js'; import C from './slides-c.js'; import D from './slides-d.js'; import E from './slides-e.js';
+import A from './slides-a.js'; import B from './slides-b.js'; import C from './slides-c.js'; import D from './slides-d.js'; import E from './slides-e.js'; import drawn from './slides-f.js';
 import { META } from './meta.js';
 
-const DEFS = Object.fromEntries([...A, ...B, ...C, ...D, ...E].map((d) => [d.id, d]));
-export const ORDER = [...A, ...B, ...C, ...D, ...E].map((d) => d.id);
-const before = (k) => ORDER[ORDER.indexOf(k) - 1];
+const ALL = [...A, ...B, ...C, ...D, ...E, drawn.TIMELINE]; ALL.splice(ALL.findIndex((d) => d.id === '10.3') + 1, 0, drawn.INJURY);
+const DEFS = Object.fromEntries(ALL.map((d) => [d.id, d]));
+export const ORDER = ALL.map((d) => d.id);
+// The slide a scene file was designed to follow. Slides drawn in code came later, so the files don't know them.
+const before = (k) => { let i = ORDER.indexOf(k) - 1; while (!DEFS[k].drawn && DEFS[ORDER[i]]?.drawn) i--; return ORDER[i]; };
 const files = new Map();
 const load = (k) => { if (!files.has(k)) { const p = fetch(`data/scenes/${k}.json`).then((r) => { if (!r.ok) throw new Error(`Scene ${k}: ${r.status}`); return r.json(); }); p.catch(() => files.delete(k)); files.set(k, p); } return files.get(k); };
 
@@ -48,10 +50,10 @@ export class Deck {
 
   /** Fill one scene file. `prev` is the slide on screen now (null when opened directly). */
   async fill(key, prev) {
-    const raw = await load(key); const root = clone(raw.root); const { F } = this; const slide = key === '7.1a' ? null : key; const exp = key === '7.1a' ? '6.5' : before(key);
+    const own = DEFS[key]?.drawn; const raw = own ? DEFS[key].make(this.F) : await load(key); const root = own ? raw.root : clone(raw.root); const { F } = this; const slide = key === '7.1a' ? null : key; const exp = key === '7.1a' ? '6.5' : before(key);
     const gone = leaving(root, key); const [re, extra] = PROPS[key] || []; const props = re ? root.k.filter((n) => re.test(n.n)) : []; const direct = prev === exp;
     if (gone) {
-      if ((direct || !prev) && this.has(exp)) DEFS[exp].bind?.(new Scope(gone, [], F), F);
+      if (!own && (direct || !prev) && this.has(exp)) DEFS[exp].bind?.(new Scope(gone, [], F), F);
       else {
         gone.k = prev ? await this.rest(prev) : []; delete gone.f; if (key === '10.3') root.f = ['$accent'];
         const sw = raw.sw || 1; const out = gone.a?.OPACITY || gone.a?.TRANSLATION_X || gone.a?.TRANSLATION_Y; if (!out) gone.a = { ...gone.a, OPACITY: [[0, 1, 0], [sw * 0.4, 1, 0], [sw, 0, 3]] };
@@ -66,8 +68,12 @@ export class Deck {
         const old = gone && find(gone, 'Sun and moon'); if (old) old.a = { ...old.a, OPACITY: [[0, 1, 0], [0.35, 1, 0], [0.45, 0, 0]] };
       }
     }
-    if (slide) { const S = new Scope(root, [gone, ...props].filter(Boolean), F); DEFS[slide].bind?.(S, F); for (const b of S.all('Button')) b.act = 'share'; for (const q of S.all('Prompt')) if (q.b?.[2] > 354 && q.T) S.text(q, q.T.s, { max: 354 }); }
+    if (slide) { const S = new Scope(root, [gone, ...props].filter(Boolean), F); DEFS[slide].bind?.(S, F); for (const b of S.all('Button')) { b.act = 'share'; this.dots(S.parent(b), key); } for (const q of S.all('Prompt')) if (q.b?.[2] > 354 && q.T) S.text(q, q.T.s, { max: 354 }); }
     return { root, gone, dur: root.dur ?? raw.dur, sw: raw.sw || 0 };
+  }
+  dots(box, key) { // the dots drawn above a slide's own button: one for each slide of its topic
+    const row = box?.k.find((n) => n.n !== 'Button' && n.k?.length > 1); if (!row) return; const g = this.groups.find((x) => x.includes(key)); if (!g) return; const long = row.k.find((n) => n.b[2] > 10), short = row.k.find((n) => n.b[2] < 10); if (!long || !short) return;
+    let x = 0; const k = g.map((s) => { const n = clone(s === key ? long : short); n.b = [x, 0, n.b[2], n.b[3]]; x += n.b[2] + 5; return n; }); row.k = k; row.b = [(box.b[2] - (x - 5)) / 2, row.b[1], x - 5, row.b[3]];
   }
   /** One slide as it looks once everything has landed. */
   async still(key) { const was = before(key); const { root, gone } = await this.fill(key, this.has(was) ? was : null); if (gone && !KEEPS.has(key)) { const p = parentOf(root, gone); p.k = p.k.filter((n) => n !== gone); } return { ...freeze(root), b: [0, 0, 390, 844], x: undefined }; }

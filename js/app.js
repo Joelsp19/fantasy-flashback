@@ -131,8 +131,8 @@ function showPicker() {
 
 // ------------------------------------------------------------------ story
 const FONTS = ['16px Shrikhand', '16px Righteous', '700 16px "Space Mono"', '16px Inter', '16px "Noto Sans"', 'italic 900 16px "Noto Sans"'];
-const playFiles = new Map(); // big plays, per season; the story works without them
-const plays = (season) => { if (!playFiles.has(season)) playFiles.set(season, fetch(`data/plays/${season}.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null)); return playFiles.get(season); };
+const extraFiles = new Map(); // big plays and injuries, per season; the story works without them
+const extra = (kind, season) => { const id = `${kind}/${season}`; if (!extraFiles.has(id)) extraFiles.set(id, fetch(`data/${id}.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null)); return extraFiles.get(id); };
 let opening = 0;
 
 async function showStory(rid, at = { g: 0, d: 0 }) {
@@ -141,9 +141,9 @@ async function showStory(rid, at = { g: 0, d: 0 }) {
   const turn = ++opening; const C = W; let deck;
   try {
     // letters have to be measured, so the fonts come first
-    const [big] = await Promise.all([plays(C.M.season), Promise.race([Promise.all(FONTS.map((f) => document.fonts.load(f))), new Promise((r) => setTimeout(r, 5000))]).catch(() => {})]);
+    const [big, hurt] = await Promise.all([extra('plays', C.M.season), extra('injuries', C.M.season), Promise.race([Promise.all(FONTS.map((f) => document.fonts.load(f))), new Promise((r) => setTimeout(r, 5000))]).catch(() => {})]);
     if (turn !== opening) return;
-    deck = new Deck(buildFacts(C, rid, big)); await deck.start();
+    C.injuries = hurt; deck = new Deck(buildFacts(C, rid, big)); await deck.start();
   } catch (e) { console.error(e); if (turn === opening) showLanding(`Couldn’t put this story together: ${e.message}`); return; }
   if (turn !== opening) return;
   story?.destroy(); app.innerHTML = '<div id="story-root"></div>'; document.title = `${C.M.teamName(rid)} · Fantasy Flashback`;

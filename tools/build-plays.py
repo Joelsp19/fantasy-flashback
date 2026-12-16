@@ -125,3 +125,54 @@ res = {w: {s: [x[1] for x in sorted(v, key=lambda x: -x[0])[:2]] for s, v in p.i
 os.makedirs(os.path.dirname(out), exist_ok=True)
 json.dump({'season': season, 'through': max(res), 'plays': res}, open(out, 'w', encoding='utf8'), separators=(',', ':'), ensure_ascii=False)
 print(season, 'weeks', len(res), 'player-weeks', sum(len(p) for p in res.values()), 'size KB', os.path.getsize(out) // 1024, 'unmatched', len(miss))
+
+# ---------------------------------------------------------------- injuries
+# data/injuries/<season>.json: per Sleeper player, per week
+#   s: status at game time, I injured reserve, P physically-unable-to-perform list, O out, D doubtful
+#   p: the body part on the injury report
+#   x: games left early, [share of the team's snaps, their usual share]
+inj_file = fetch(f'injuries/injuries_{season}.csv', required=False)
+if inj_file and week_file:
+    POS = ('QB', 'RB', 'FB', 'WR', 'TE', 'K'); hurt = {}
+    def put(g, w, kind, v):
+        s = sid(g) if isinstance(g, str) else None
+        if s: hurt.setdefault(s, {}).setdefault(kind, {})[int(w)] = v
+    rep = pd.read_csv(inj_file, low_memory=False); rep = rep[(rep.season_type == 'REG') & rep.position.isin(POS)]
+    status = {}; parts = {}
+    for r in rep.itertuples():
+        why = r.report_primary_injury if isinstance(r.report_primary_injury, str) else r.practice_primary_injury
+        if not isinstance(why, str) or why.lower().startswith('not injury'): continue
+        parts.setdefault(r.gsis_id, {})[int(r.week)] = why
+        code = {'Out': 'O', 'Doubtful': 'D'}.get(r.report_status)
+        if code: status.setdefault(r.gsis_id, {})[int(r.week)] = code
+    wr = pd.read_csv(week_file, low_memory=False); wr = wr[(wr.game_type == 'REG') & wr.position.isin(POS)]
+    for r in wr[wr.status == 'RES'].itertuples():
+        code = 'I' if r.status_description_abbr in ('R01', 'R48', 'R49') else 'P' if r.status_description_abbr == 'R04' else None
+        if code: status.setdefault(r.gsis_id, {})[int(r.week)] = code
+    for g, w in status.items():
+        for k, v in w.items(): put(g, k, 's', v)
+    for g, w in parts.items():
+        for k, v in w.items(): put(g, k, 'p', v)
+
+    # Left early: far fewer snaps than usual, and either the play-by-play says they were hurt or they
+    # were ruled out or on IR by the next game.
+    tag = {}
+    for r in wr.itertuples():
+        if r.jersey_number == r.jersey_number: tag[(int(r.week), r.team, int(r.jersey_number))] = r.gsis_id
+    noted = set()
+    for w, d in pbp[pbp.week <= 18][['week', 'desc']].itertuples(index=False):
+        for team, no in re.findall(r'\b([A-Z]{2,3})-(\d+)-[^ ]+(?: [A-Z][^ ]*)? was injured during the play', str(d)):
+            if (int(w), team, int(no)) in tag: noted.add((tag[(int(w), team, int(no))], int(w)))
+    pfr = {r.pfr_id: r.gsis_id for r in roster.itertuples() if isinstance(r.pfr_id, str)}
+    sn = pd.read_csv(fetch(f'snap_counts/snap_counts_{season}.csv')); sn = sn[(sn.game_type == 'REG') & sn.position.isin(POS) & (sn.offense_snaps > 0)]
+    for p, d in sn.groupby('pfr_player_id'):
+        g = pfr.get(p)
+        if not g or len(d) < 3: continue
+        shares = {int(r.week): float(r.offense_pct) for r in d.itertuples()}
+        for w, v in shares.items():
+            usual = pd.Series([x for k, x in shares.items() if k != w]).median()
+            after = [status.get(g, {}).get(k) for k in (w + 1, w + 2)]; out_next = after[0] in ('O', 'I', 'P') or (after[0] is None and (w + 1) not in shares and after[1] in ('O', 'I', 'P'))
+            if usual >= .35 and v < .6 * usual and ((g, w) in noted or out_next): put(g, w, 'x', [round(v, 2), round(float(usual), 2)])
+    out2 = os.path.join(os.path.dirname(__file__), '..', 'data', 'injuries', f'{season}.json'); os.makedirs(os.path.dirname(out2), exist_ok=True)
+    json.dump({'season': season, 'through': int(wr.week.max()), 'players': hurt}, open(out2, 'w', encoding='utf8'), separators=(',', ':'), ensure_ascii=False)
+    print('injuries: players', len(hurt), 'left early', sum(len(h.get('x', {})) for h in hurt.values()), 'size KB', os.path.getsize(out2) // 1024)
