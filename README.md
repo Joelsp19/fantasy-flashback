@@ -47,6 +47,11 @@ Navigation: the story runs in order, one slide at a time. Tap, swipe left or up,
 | `data/injuries/<season>.json` | IR lists, injury reports and games left early, from nflverse |
 | `tools/build-plays.py` | Rebuilds the plays and injuries files |
 
+## One edition a year
+
+The site covers one season, set by `SEASON` in `js/app.js` (now 2026). Links to leagues from other years get a
+friendly message. For the next edition, change it and run `tools/build-plays.py` for the new season.
+
 ## Play of the year
 
 Sleeper has no play-by-play, so the biggest plays come from nflverse. During a season, run

@@ -45,6 +45,9 @@ const SHOW = { id: '12.2', when: (F) => !!F.play, bind(S, F) {
     if (!st) { const d = (i % 11) * 0.04; for (const k of ['OPACITY', 'SCALE_X', 'SCALE_Y']) n.a[k] = n.a[k].map(([a, v, e]) => [a > 1 && a < 4 ? a + d : a, v, e]); }
     const K = plan.keys.get(m) || [[SNAP, m.x, m.y]]; const fin = K[K.length - 1]; const track = (j, c) => [[0, 0, 0], ...K.map((q) => [q[0], q[j] - c, q[3] ?? 0]), [hold, fin[j] - c, 0], [hold + 0.01, 0, 0]]; n.a.TRANSLATION_X = track(1, m.x); n.a.TRANSLATION_Y = track(2, m.y); return n;
   });
+  // the photo from the slide before lands on the spot where this player lines up, and becomes the number
+  const pic = anim && S.root.k.find((n) => /^Photo · /.test(n.n)), me = men.find(isStar);
+  if (pic?.a?.TRANSLATION_X && me) for (const [k, v] of [['TRANSLATION_X', me.x + FN.b[0] - pic.b[0] - pic.b[2] / 2], ['TRANSLATION_Y', me.y + FN.b[1] - pic.b[1] - pic.b[3] / 2]]) pic.a[k] = pic.a[k].map(([t, x, e], i, a) => [t, i === a.length - 1 ? v : x, e]);
   // dotted route, dashed throw
   const R = find(/^Route$/), T = find(/^Throw$/); const dot = R.k[0], dash = T.k[0]; const lit = (n, t) => { if (anim) n.a = { OPACITY: [[0, 0, 0], [t - 0.03, 0, 0], [t, 1, 0]] }; else delete n.a; return n; };
   const trail = (pts, t0, t1) => { const f = along(pts); const c = Math.floor(f.len / 11); return Array.from({ length: c }, (_, i) => { const q = f((i + 0.5) / Math.max(1, c)); return lit({ ...clone(dot), b: [q.x - 2.75, q.y - 2.75, 5.5, 5.5] }, t0 + ((t1 - t0) * i) / Math.max(1, c)); }); };

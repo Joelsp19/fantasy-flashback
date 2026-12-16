@@ -12,6 +12,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const BALL = '<svg viewBox="0 0 120 76" aria-hidden="true"><path d="M0 38C40-12.7 80-12.7 120 38C80 88.7 40 88.7 0 38Z" fill="#ee5437"/><path d="M26 16v44M94 16v44M42 38h36M48 31v14M60 31v14M72 31v14" stroke="#f2e9d8" stroke-width="5"/></svg>';
 
 const app = document.getElementById('app');
+const SEASON = '2026'; // one edition a year: next season, change this and build its data files (see the README)
 let W = null; let story = null; let currentLeague = null;
 
 const QUIPS = [
@@ -40,7 +41,7 @@ function showLanding(error = '') {
     <main class="poster">
       <div class="sun">${BALL}</div>
       <h1 class="name">Fantasy <b>Flashback</b></h1>
-      <p class="lead">Your Sleeper season, replayed.<br>The wins, the regrets, the what-ifs.</p>
+      <p class="lead">Your ${SEASON} Sleeper season, replayed.<br>The wins, the regrets, the what-ifs.</p>
       <form id="league-form" class="box">
         <label for="lid">Sleeper league ID or link</label>
         <div class="row"><input id="lid" inputmode="url" autocomplete="off" placeholder="e.g. 1234567890123456789" required><button class="go" type="submit">Go</button></div>
@@ -48,15 +49,11 @@ function showLanding(error = '') {
       </form>
       <details class="box">
         <summary>Don’t know your league ID?</summary>
-        <form id="user-form"><div class="row"><input id="uname" aria-label="Sleeper username" autocomplete="off" autocapitalize="none" placeholder="Sleeper username" required><select id="season" aria-label="Season"></select><button class="go" type="submit">Find</button></div></form>
+        <form id="user-form"><div class="row"><input id="uname" aria-label="Sleeper username" autocomplete="off" autocapitalize="none" placeholder="Sleeper username" required><button class="go" type="submit">Find</button></div></form>
         <div id="user-leagues" class="list"></div>
       </details>
-      <p class="fine">Works with any public Sleeper league.<br>Your league stays in your own browser.${counting ? '<br>We count visits and which slides get shared, never who or which league.' : ''}</p>
+      <p class="fine">Works with any public ${SEASON} Sleeper league.<br>Your league stays in your own browser.${counting ? '<br>We count visits and which slides get shared, never who or which league.' : ''}</p>
     </main>`;
-  const now = new Date().getFullYear();
-  const sel = app.querySelector('#season');
-  for (let y = now; y >= now - 6; y--) sel.insertAdjacentHTML('beforeend', `<option>${y}</option>`);
-  sel.value = String(new Date().getMonth() < 8 ? now - 1 : now);
   app.querySelector('#league-form').onsubmit = (e) => {
     e.preventDefault();
     const id = parseLeagueId(app.querySelector('#lid').value);
@@ -70,11 +67,11 @@ function showLanding(error = '') {
     try {
       const u = await sleeper.user(app.querySelector('#uname').value.trim());
       if (!u) { out.innerHTML = '<p class="oops">No Sleeper user with that name.</p>'; return; }
-      const leagues = (await sleeper.userLeagues(u.user_id, sel.value)) || [];
+      const leagues = (await sleeper.userLeagues(u.user_id, SEASON)) || [];
       out.innerHTML = leagues.length ? `${leagues.map(l => `<a class="team" href="#/league/${l.league_id}">
         ${l.avatar ? `<img src="https://sleepercdn.com/avatars/thumbs/${esc(l.avatar)}" alt="">` : `<span class="ph">${esc(l.name[0])}</span>`}
-        <span class="t"><b>${esc(l.name)}</b><small>${l.total_rosters} teams · ${esc({ in_season: 'in season', complete: 'finished', pre_draft: 'not drafted yet', drafting: 'drafting' }[l.status] || l.status)}</small></span></a>`).join('')}`
-        : `<p class="oops">No ${sel.value} NFL leagues for that user.</p>`;
+        <span class="t"><b>${esc(l.name)}</b><small>${l.total_rosters} teams · ${esc({ in_season: 'in season', post_season: 'in the playoffs', complete: 'finished', pre_draft: 'not drafted yet', drafting: 'drafting' }[l.status] || l.status)}</small></span></a>`).join('')}`
+        : `<p class="oops">No ${SEASON} NFL leagues for that user.</p>`;
     } catch { out.innerHTML = '<p class="oops">Couldn\'t reach Sleeper. Check your connection.</p>'; }
   };
 }
@@ -93,6 +90,8 @@ async function showLoading(lid, rid, at = { g: 0, d: 0 }) {
   const quip = app.querySelector('#quip');
   const qt = setInterval(() => { quip.textContent = QUIPS[q++ % QUIPS.length]; }, 1800);
   try {
+    const found = await sleeper.league(lid);
+    if (found && String(found.season) !== SEASON) throw new Error(`That league is from ${found.season}. This edition covers the ${SEASON} season, so use this year’s league.`);
     const raw = await loadLeague(lid, (f, label) => {
       const lb = app.querySelector('#lb'); if (lb) lb.style.width = `${Math.round(f * 100)}%`;
       const ll = app.querySelector('#load-label'); if (ll) ll.textContent = label;
