@@ -1,5 +1,5 @@
 // Slide fills, part 4: Your Team, Your League, Luck and The Multiverse.
-import { clone, setTeamPic, setPhoto, shift, follow, fade, word, ord, pl, f1, f0, rec, up, list, setText } from './bindkit.js';
+import { clone, walk, setTeamPic, setPhoto, shift, follow, fade, word, ord, pl, f1, f0, rec, up, list, setText } from './bindkit.js';
 import { maxBy, minBy } from './model.js';
 import { face, spins, first } from './slides-c.js';
 
@@ -122,7 +122,30 @@ const SCHED = { id: '11.2', when: (F) => !!F.C.altU?.[F.rid], bind(S, F) {
 // ------------------------------------------------------------------ luck
 const mood = (F) => (F.T.luck >= 0.75 ? 'lucky' : F.T.luck <= -0.75 ? 'un' : 'no');
 const ball = (S, F) => S.in('Answer', (A) => A.text('Text', { lucky: 'YEP', un: 'OUCH', no: 'NOPE' }[mood(F)], { max: 72 }));
+/** The schedule chart turns into a game of pool: the teams roll into a rack with yours in the 8-ball's
+ *  place, the cue ball breaks it, and yours grows into the magic 8-ball. */
+function poolBreak(S) {
+  const old = S.root.k.find((n) => /^11\.2 /.test(n.n)), eight = S.one('8-ball'); if (!old || !eight?.a?.SCALE_X) return;
+  const teams = []; let host = null; walk(old, (n) => { const t = (n.k || []).filter((k) => /^Team \d+$/.test(k.n)); if (t.length) { teams.push(...t); host = n; } return true; }); if (!host || teams.length < 3) return;
+  const D = 40, HIT = 1, C = [195, 250]; const out = (t0, t1) => [[0, 1, 0], [t0, 1, 0], [t1, 0, 0]];
+  for (const n of host.k) { if (teams.includes(n)) delete n.a; else n.a = { OPACITY: out(0.08, 0.34), ...(n.n === 'Joke' ? { TRANSLATION_Y: [[0, 0, 0], [0.05, 0, 0], [0.4, 120, 1]] } : {}) }; }
+  const mine = teams.find((t) => t.k.some((k) => k.T?.s === 'YOU')) || teams[0]; const rows = teams.length <= 10 ? 4 : teams.length <= 15 ? 5 : 7;
+  const spots = []; for (let r = 0; r < rows; r++) for (let i = 0; i <= r; i++) spots.push([C[0] + (i - r / 2) * (D + 1), C[1] + (2 - r) * (D + 1) * 0.866]);
+  const far = ([x, y]) => Math.hypot(x - C[0], y - C[1]); const apex = spots[0]; spots.sort((a, b) => far(a) - far(b)); const others = teams.filter((t) => t !== mine);
+  const balls = [mine, ...others].slice(0, spots.length).map((t, i) => {
+    const pic = t.k.find((k) => k.n === 'Team picture') || t.k[0]; const m = t.x || [1, 0, 0, 1, t.b[0], t.b[1]]; const from = [m[4] + m[0] * (pic.b[0] + pic.b[2] / 2), m[5] + m[0] * (pic.b[1] + pic.b[3] / 2)]; const [x, y] = spots[i]; const z = (pic.b[2] * m[0]) / D; const t0 = 0.08 + 0.018 * i, t1 = t0 + 0.5;
+    const n = { ...clone(pic), n: 'Ball', b: [x - D / 2, y - D / 2, D, D] }; const X = [[0, from[0] - x, 0], [t0, from[0] - x, 0], [t1, 0, 3]], Y = [[0, from[1] - y, 0], [t0, from[1] - y, 0], [t1, 0, 1]], R = [[0, 0, 0], [t0, 0, 0], [t1, from[0] > x ? -360 : 360, 3]]; const Z = [[0, z, 0], [t0, z, 0], [t1, 1, 3]];
+    if (i) { const dx = x - apex[0], dy = y - apex[1] - D; const L = Math.hypot(dx, dy) || 1; const v = 620 + ((i * 97) % 5) * 60, t2 = HIT + 0.6 + ((i * 53) % 4) * 0.06; const side = dx === 0 ? (i % 2 ? 0.35 : -0.35) : 0; X.push([HIT, 0, 0], [t2, (dx / L + side) * v * 1.25, 2]); Y.push([HIT, 0, 0], [t2, (dy / L) * v, 2]); R.push([HIT, R[2][1], 0], [t2, R[2][1] + (dx < 0 ? -540 : 540), 2]); }
+    n.a = { TRANSLATION_X: X, TRANSLATION_Y: Y, ROTATION: R, SCALE_X: Z, SCALE_Y: Z.map((q) => [...q]), OPACITY: i ? out(HIT + 0.7, HIT + 0.8) : out(HIT + 0.02, HIT + 0.14) };
+    t.k = t.k.filter((k) => k !== pic); for (const k of t.k) k.a = { OPACITY: out(0, 0.15) }; return n;
+  });
+  const stop = apex[1] + D; const cue = { n: 'Cue ball', t: 'ELLIPSE', b: [C[0] - D / 2, stop - D / 2, D, D], f: ['$paper'], a: { TRANSLATION_Y: [[0, 560, 0], [0.7, 560, 0], [HIT, 0, 1], [HIT + 0.45, 560, 1]], OPACITY: out(HIT + 0.45, HIT + 0.5) } };
+  const at = S.root.k.findIndex((n) => n.n === 'Yellow') + 1; S.root.k.splice(at, 0, { n: 'Break', t: 'FRAME', b: [0, 0, 390, 844], f: [], k: [cue, ...balls.slice(1), balls[0]] });
+  eight.a.OPACITY = [[0, 0, 0], [HIT, 0, 0], [HIT + 0.02, 1, 0]]; for (const k of ['SCALE_X', 'SCALE_Y']) eight.a[k] = [[0, D / 290, 0], [HIT, D / 290, 0], ...eight.a[k].filter((q) => q[0] > 1.3)];
+}
+
 const LUCKY = { id: '11.3', bind(S, F) {
+  poolBreak(S);
   const { T } = F; const m = mood(F); ball(S, F); S.text('Answer text', { lucky: T.luck >= 1.75 ? 'Very.' : 'A little', un: 'The opposite', no: 'Not really' }[m], { max: 346 });
   S.text('Fact', `YOU WON ${pl(T.h2hW, 'GAME').toUpperCase()}. YOU DESERVED ${f1(T.xW)}.`);
   S.in('Joke', (J) => J.text('Text', { lucky: 'Don’t tell the group chat.\nThey already know.', un: 'You have our full permission\nto complain.', no: F.in ? 'You earned every bit of it.\nAnnoying, isn’t it?' : 'So you can’t blame luck.\nSorry.' }[m], { max: 322 }));
