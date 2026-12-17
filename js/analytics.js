@@ -46,13 +46,13 @@ function transactionsFor(M, rid) {
 }
 
 // slot index -> slot name for a starter
-const slotOfStarter = (M, t, pid) => M.slots[t.starters.indexOf(pid)];
+const slotOfStarter = (M, t, pid) => t.slots[t.starters.indexOf(pid)];
 
 /** Best single bench-for-starter swap in a team-week, scored by `val`. */
 function bestSwap(M, t, val, filter = () => true) {
   let best = null;
   t.starters.forEach((s, i) => {
-    const slot = M.slots[i];
+    const slot = t.slots[i];
     for (const b of t.bench) {
       if (!M.eligible(b, slot) || !filter(s, b)) continue;
       const gain = val(b) - val(s);
@@ -163,7 +163,8 @@ export function teamMetrics(M, rid) {
   T.highestBench = maxBy(tws, t => t.benchPts);
 
   // ----- manager
-  T.efficiency = sum(tws.map(t => t.pts)) / Math.max(1, sum(tws.map(t => t.optimal)));
+  const known = tws.filter(t => t.starters.length); // weeks imported from another app have a score but no lineup
+  T.efficiency = sum(known.map(t => t.pts)) / Math.max(1, sum(known.map(t => t.optimal)));
   T.leftBehind = r1(sum(tws.map(t => t.optimal - t.pts)));
   T.avoidableLosses = tws.filter(t => t.result === 'L' && t.optimal > t.oppPts).map(t => t.week);
   let costliest = null; let worstSwap = null;
@@ -181,7 +182,7 @@ export function teamMetrics(M, rid) {
     const margin = t.pts - t.oppPts;
     t.starters.forEach((s, i) => {
       for (const b of t.bench) {
-        if (!M.eligible(b, M.slots[i])) continue;
+        if (!M.eligible(b, t.slots[i])) continue;
         const projSays = M.hasProj ? M.projOf(b, t.week) > M.projOf(s, t.week) : true;
         const gain = M.ptsOf(s, t.week) - M.ptsOf(b, t.week);
         if (!projSays || gain <= margin) continue;
@@ -214,9 +215,10 @@ export function teamMetrics(M, rid) {
     const partner = t.rids.find(r => r !== rid);
     const gotPts = sum(got.map(p => M.seasonPts(p, t.week)));
     const gavePts = sum(gave.map(p => M.seasonPts(p, t.week)));
-    return { t, week: t.week, partner, got, gave, gotPts: r1(gotPts), gavePts: r1(gavePts), net: r1(gotPts - gavePts), gotStarted: r1(sum(got.map(p => startedAfter(p, t.week)))), picksIn: t.picks.filter(pk => pk.owner_id === rid).length, picksOut: t.picks.filter(pk => pk.previous_owner_id === rid).length };
+    return { t, week: t.week, partner, got, gave, picks: t.picks.length > 0 || t.faab, gotPts: r1(gotPts), gavePts: r1(gavePts), net: r1(gotPts - gavePts), gotStarted: r1(sum(got.map(p => startedAfter(p, t.week)))), picksIn: t.picks.filter(pk => pk.owner_id === rid).length, picksOut: t.picks.filter(pk => pk.previous_owner_id === rid).length };
   });
-  T.tradeROI = T.tradeDetails.length ? r1(sum(T.tradeDetails.map(d => d.net))) : null;
+  const judged = T.tradeDetails.filter(d => !d.picks); // a deal with draft picks in it can't be judged on points
+  T.tradeROI = judged.length ? r1(sum(judged.map(d => d.net))) : null;
   const sold = T.tradeDetails.flatMap(d => d.gave.map(p => ({ pid: p, after: r1(M.seasonPts(p, d.week)), week: d.week })));
   T.sellersRemorse = maxBy(sold, x => x.after);
   // drops
@@ -261,14 +263,15 @@ export function teamMetrics(M, rid) {
     let dev = 0, devWin = 0, slotsN = 0; const adherence = [];
     for (const t of tws) {
       let wDev = 0;
-      t.starters.forEach((s, i) => {
+      const spare = new Set(t.bench); // one benched player can only have replaced one starter
+      t.starters.map((s, i) => [s, t.slots[i]]).sort((a, b) => M.projOf(a[0], t.week) - M.projOf(b[0], t.week)).forEach(([s, slot]) => {
         slotsN++;
-        const better = t.bench.find(b => M.eligible(b, M.slots[i]) && M.projOf(b, t.week) > M.projOf(s, t.week) + 1.5);
-        if (better) { dev++; wDev++; if (M.ptsOf(s, t.week) >= M.ptsOf(better, t.week)) devWin++; }
+        const better = maxBy([...spare].filter(b => M.eligible(b, slot) && M.projOf(b, t.week) > M.projOf(s, t.week) + 1.5), b => M.projOf(b, t.week));
+        if (better) { spare.delete(better); dev++; wDev++; if (M.ptsOf(s, t.week) >= M.ptsOf(better, t.week)) devWin++; }
       });
       adherence.push({ w: t.week, rate: 1 - wDev / Math.max(1, t.starters.length), prev: null });
     }
-    T.deviations = dev; T.deviationHit = dev ? devWin / dev : null; T.adherence = 1 - dev / Math.max(1, slotsN);
+    T.deviations = dev; T.deviationMiss = dev - devWin; T.deviationHit = dev ? devWin / dev : null; T.adherence = 1 - dev / Math.max(1, slotsN);
     T.adherenceByWeek = adherence;
   }
 
@@ -295,9 +298,9 @@ export function playerAwards(M, T) {
   for (const t of tws) { const top = maxBy(t.starters, p => M.ptsOf(p, t.week)); if (top) topCount[top] = (topCount[top] || 0) + 1; }
   const bp = Object.entries(topCount).sort((a, b) => b[1] - a[1])[0];
   A.backpack = bp ? { pid: bp[0], weeks: bp[1], share: T.agg[bp[0]].startedPts / Math.max(1, sum(tws.map(t => t.pts))) } : null;
-  A.reliable = minBy(agg.filter(a => a.startList.length >= 5 && mean(a.startList) >= 8), a => sd(a.startList) / mean(a.startList));
+  A.reliable = minBy(agg.filter(a => a.startList.length >= 5 && mean(a.startList) >= 8 && Math.min(...a.startList) >= 4), a => sd(a.startList) / mean(a.startList));
   if (M.hasProj) {
-    const under = agg.map(a => ({ ...a, under: a.startList.filter((p, i) => a.projList[i] > 0 && p < a.projList[i]).length, short: sum(a.startList.map((p, i) => a.projList[i] - p)) }));
+    const under = agg.map(a => ({ ...a, under: a.startList.filter((p, i) => a.projList[i] > 0 && p < a.projList[i]).length, short: sum(a.startList.map((p, i) => (a.projList[i] > 0 ? a.projList[i] - p : 0))) }));
     A.heartbreaker = maxBy(under.filter(a => a.under >= 3), a => a.under * 100 + a.short);
     A.catfish = maxBy(under.filter(a => a.startList.length >= 3 && mean(a.projList) >= 10 && a.short > 0), a => a.short);
     A.tease = maxBy(under.filter(a => a.startList.length >= 4 && mean(a.projList) >= 12), a => a.under / a.startList.length);
@@ -310,7 +313,9 @@ export function playerAwards(M, T) {
   const redFlag = agg.map(a => ({ ...a, bad: a.startList.filter(p => p < 6).length })).filter(a => !['K', 'DEF'].includes(M.pos(a.pid)) && a.bad >= 3);
   A.redFlag = maxBy(redFlag, a => a.bad);
   A.benchWarmer = maxBy(agg.filter(a => a.started.length === 0 && a.rostered.length >= 3), a => a.rostered.length);
-  A.prisoner = maxBy(agg.filter(a => a.pid !== A.benchWarmer?.pid && a.benched.length >= 4 && a.benched.length / a.rostered.length >= 0.7), a => a.benched.length);
+  // only games they played: sitting out a bye or an injury isn't being kept on the bench
+  A.prisoner = maxBy(agg.map(a => { const g = new Set(a.allList.filter(x => x.played).map(x => x.w)); return { ...a, benched: a.benched.filter(w => g.has(w) && M.tw[rid][w].bench.includes(a.pid)), rostered: a.rostered.filter(w => g.has(w)) }; })
+    .filter(a => a.pid !== A.benchWarmer?.pid && a.benched.length >= 4 && a.benched.length / a.rostered.length >= 0.7), a => a.benched.length);
   const inj = Object.entries(T.injByPlayer).sort((a, b) => b[1] - a[1])[0];
   A.hospital = inj ? { pid: inj[0], weeks: inj[1] } : null;
   A.insurance = maxBy(agg.filter(a => M.pos(a.pid) === 'RB' && a.started.length <= 1 && a.rostered.length >= 4 && (T.ppg[a.pid] || 0) < 6), a => a.rostered.length);
@@ -342,7 +347,7 @@ export function playerAwards(M, T) {
   }), a => a.started.length);
   // personalities
   if (M.hasStats) {
-    const touches = (a) => sum(a.started.map(w => { const s = M.statRow[w]?.[a.pid]?.stats || {}; return (s.rush_att || 0) + (s.rec_tgt || 0); }));
+    const touches = (a) => sum(a.started.map(w => { const s = M.statRow[w]?.[a.pid]?.stats || {}; return (s.rush_att || 0) + (s.rec || 0); }));
     A.workhorse = maxBy(agg.map(a => ({ ...a, touches: touches(a) })).filter(a => a.touches > 0), a => a.touches);
   }
   const half = M.weeks[Math.floor(M.weeks.length / 2)];
@@ -447,27 +452,26 @@ export function rosterProfile(M, T) {
     // football analytics: counting stats from started player-weeks
     const keys = ['pass_td', 'rush_td', 'rec_td', 'pass_yd', 'rush_yd', 'rec_yd', 'rec', 'rec_tgt', 'rush_att', 'pass_int', 'fum_lost', 'rec_drop', 'rec_yar', 'rec_air_yd', 'rec_rz_tgt', 'rush_rz_att', 'off_snp', 'rec_20_29', 'rec_30_39', 'rec_40p'];
     const fb = Object.fromEntries(keys.map(k => [k, 0]));
-    let explosiveRush = 0, recPts = 0, rushPts = 0, snapShare = [], rbRecPts = 0;
+    let skillTouches = 0, recPts = 0, rushPts = 0, snapShare = [], rbRecPts = 0;
     for (const t of tws) for (const p of t.starters) {
       const st = M.statRow[t.week]?.[p]?.stats; if (!st) continue;
       for (const k of keys) fb[k] += st[k] || 0;
-      if ((st.rush_lng || 0) >= 20) explosiveRush++;
+      if (['RB', 'WR', 'TE'].includes(M.pos(p))) skillTouches += (st.rush_att || 0) + (st.rec || 0);
       const rp = (st.rec || 0) * (M.ss.rec || 0) + (st.rec_yd || 0) * (M.ss.rec_yd || 0) + (st.rec_td || 0) * (M.ss.rec_td || 0) + Object.keys(st).filter(k => k.startsWith('bonus_rec_') && M.ss[k]).reduce((x, k) => x + st[k] * M.ss[k], 0);
       const ru = (st.rush_yd || 0) * (M.ss.rush_yd || 0) + (st.rush_td || 0) * (M.ss.rush_td || 0);
       recPts += rp; rushPts += ru;
       if (M.pos(p) === 'RB') rbRecPts += rp;
       if (st.tm_off_snp && isSkill(M.pos(p)) && M.pos(p) !== 'QB') snapShare.push(st.off_snp / st.tm_off_snp);
     }
-    fb.explosive = fb.rec_20_29 + fb.rec_30_39 + fb.rec_40p + explosiveRush;
+    fb.explosive = fb.rec_20_29 + fb.rec_30_39 + fb.rec_40p; // runs aren't split by length, only each game's longest
     fb.redZone = fb.rec_rz_tgt + fb.rush_rz_att;
     fb.recShare = totalStarted ? recPts / totalStarted : 0;
     fb.rushShare = totalStarted ? rushPts / totalStarted : 0;
     fb.receptionShare = totalStarted ? (fb.rec * (M.ss.rec || 0)) / totalStarted : 0;
     fb.rbRecShare = totalStarted ? rbRecPts / totalStarted : 0;
     fb.snapShare = snapShare.length ? mean(snapShare) : null;
-    const opps = fb.rush_att + fb.rec_tgt;
     const skillPts = sum(Object.entries(byPos).filter(([k]) => ['RB', 'WR', 'TE'].includes(k)).map(([, v]) => v));
-    fb.ptsPerOpp = opps ? (skillPts / opps) : null;
+    fb.ptsPerOpp = skillTouches ? (skillPts / skillTouches) : null;
     fb.tdDependency = T.tdDependency;
     fb.garbage = T.garbage;
     out.football = fb;
@@ -502,10 +506,16 @@ export function leagueMetrics(M, all) {
   const startOwner = {};
   for (const p of M.picks) startOwner[p.pid] = p.rid;
   for (const pid of Object.keys(startOwner)) journeys[pid] = [startOwner[pid]];
-  for (const t of M.done) for (const [pid, r] of Object.entries(t.adds)) {
-    journeys[pid] = journeys[pid] || [];
-    if (journeys[pid][journeys[pid].length - 1] !== r) journeys[pid].push(r);
+  // in a keeper or dynasty league most players weren't drafted this year: they start where week 1 found them
+  const first = M.rosterAt[M.weeks[0]] || {};
+  for (const t of M.done) {
+    for (const [pid, r] of Object.entries(t.drops)) if (!journeys[pid]) journeys[pid] = [r];
+    for (const [pid, r] of Object.entries(t.adds)) {
+      journeys[pid] = journeys[pid] || [];
+      if (journeys[pid][journeys[pid].length - 1] !== r) journeys[pid].push(r);
+    }
   }
+  for (const r of M.rids) for (const pid of first[r] || []) if (!journeys[pid]) journeys[pid] = [r];
   L.journeys = journeys;
   const nomad = maxBy(Object.entries(journeys), ([, j]) => new Set(j).size * 10 + j.length);
   L.nomad = nomad && new Set(nomad[1]).size >= 2 ? { pid: nomad[0], path: nomad[1], teams: new Set(nomad[1]).size } : null;
@@ -575,11 +585,12 @@ export function leagueMetrics(M, all) {
   // failed waiver claims -> who won them
   const wins = {};
   for (const t of M.done.filter(t => t.type === 'waiver')) for (const pid of Object.keys(t.adds)) wins[`${t.leg}|${pid}`] = t.adds[pid];
-  L.waiverBattles = [];
-  for (const t of M.txs.filter(t => t.type === 'waiver' && t.status === 'failed')) {
+  L.waiverBattles = []; const fought = new Set();
+  for (const t of M.txs.filter(t => t.type === 'waiver' && t.status === 'failed' && !/too many players|over the budget|already started/i.test(t.notes))) { // those lost to the rules, not to a rival
     for (const pid of Object.keys(t.adds)) {
       const winner = wins[`${t.leg}|${pid}`]; const loser = t.rids[0] ?? t.adds[pid];
-      if (winner != null && loser != null && winner !== loser) L.waiverBattles.push({ pid, week: t.week, winner, loser, bid: t.bid });
+      const key = `${t.leg}|${pid}|${loser}|${winner}`; if (fought.has(key)) continue; // the same claim entered twice, with someone else to drop
+      if (winner != null && loser != null && winner !== loser && fought.add(key)) L.waiverBattles.push({ pid, week: t.week, winner, loser, bid: t.bid });
     }
   }
   const contested = {};
@@ -610,25 +621,25 @@ export function psychology(M, all, L) {
     x.sunk = { v: sunk, ex: sunkEx };
     // activity after wins vs losses
     const movesAfter = (res) => {
-      const ws = M.regWeeks.filter(w => M.tw[r][w]?.result === res);
+      const ws = M.regWeeks.filter(w => M.tw[r][w]?.result === res && M.tw[r][w + 1]);
       const moves = ws.map(w => T.tx.adds.filter(a => a.week === w + 1).length + T.tradeDetails.filter(d => d.week === w + 1).length);
-      return ws.length ? mean(moves) : 0;
+      return ws.length >= 2 ? mean(moves) : null;
     };
     const afterW = movesAfter('W'); const afterL = movesAfter('L');
-    x.complacency = { v: afterL - afterW, afterW, afterL };
+    x.complacency = { v: afterW == null || afterL == null ? 0 : afterL - afterW, afterW, afterL };
     // loss aversion: following projections more closely after losses
     if (T.adherenceByWeek) {
-      const after = (res) => mean(T.adherenceByWeek.filter(a => M.tw[r][a.w - 1]?.result === res).map(a => a.rate));
-      x.lossAversion = { v: after('L') - after('W') };
+      const after = (res) => { const a = T.adherenceByWeek.filter(a => M.tw[r][a.w - 1]?.result === res).map(a => a.rate); return a.length >= 2 ? mean(a) : null; };
+      const l = after('L'), w = after('W'); x.lossAversion = { v: l == null || w == null ? 0 : l - w };
     } else x.lossAversion = { v: 0 };
     // panic selling: moved on from a player right after a dud
     const exits = [...T.tx.drops, ...T.tx.tradesOut].filter(d => d.week > 1);
-    const panic = exits.filter(d => { const prev = M.ptsOf(d.pid, d.week - 1); const avg = T.ppg[d.pid] || 0; return avg >= 6 && prev < avg * 0.5; });
+    const panic = exits.filter(d => { const prev = M.ptsOf(d.pid, d.week - 1); const avg = T.ppg[d.pid] || 0; return M.played(d.pid, d.week - 1) && avg >= 6 && prev < avg * 0.5; });
     x.panic = { v: panic.length, ex: panic[0]?.pid };
     // overconfidence
-    x.overconfidence = T.deviations != null ? { v: T.deviations * (1 - (T.deviationHit ?? 0.5)), dev: T.deviations, hit: T.deviationHit } : { v: 0 };
+    x.overconfidence = T.deviations != null ? { v: T.deviationMiss, dev: T.deviations, hit: T.deviationHit } : { v: 0 };
     // herd mentality: chasing contested waiver targets
-    const claims = M.txs.filter(t => t.type === 'waiver' && t.rids.includes(r));
+    const claims = [...new Map(M.txs.filter(t => t.type === 'waiver' && t.rids.includes(r)).map(t => [`${t.week}|${Object.keys(t.adds)}`, t])).values()];
     const herd = claims.filter(t => Object.keys(t.adds).some(p => L.contested[`${t.week}|${p}`]));
     x.herd = { v: claims.length ? herd.length / claims.length : 0, n: herd.length };
     // emotional attachment: long-held underperformers

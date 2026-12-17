@@ -34,11 +34,13 @@ const STREAKS = { id: '5.1', bind(S, F) {
     const keep = pairs.slice(0, Math.min(n, pairs.length)); keep.forEach(([a, b], i) => { const dx = 84 - (gap * n) / 2 + gap * (i + 0.5) - (40 + 44 * i); move(a, dx); move(b, dx); }); em.k = keep.flat();
   }
   S.in('Card · underdog wins', (C) => {
-    const u = T.underdog || []; C.text('Number', u.length, { max: 50 }); follow(C.one('Label'), C.one('Number'), 9); if (u.length === 1) C.text('Label', 'UNDERDOG\nWIN');
+    // without projections to go by there are no underdogs: count the close ones instead
+    const proj = F.M.hasProj && F.kind.proj !== false; const u = proj ? T.underdog || [] : F.reg.filter((t) => t.result === 'W' && t.pts - t.oppPts < 10).map((t) => ({ w: t.week, by: t.pts - t.oppPts }));
+    if (!proj) C.text('Label', 'CLOSE\nWINS'); C.text('Number', u.length, { max: 50 }); follow(C.one('Label'), C.one('Number'), 9); if (u.length === 1) C.text('Label', proj ? 'UNDERDOG\nWIN' : 'CLOSE\nWIN');
     const kids = C.root.k; const ms = kids.filter((k) => /^Match · /.test(k.n)), ws = kids.filter((k) => k.n === 'Week'); const show = u.slice(-4); const m = show.length; const g = Math.min(60, 136 / Math.max(1, m));
     const made = show.flatMap((x, i) => { const j = Math.min(i, ms.length - 1); const c = clone(ms[j]), l = clone(ws[j]); if (i > j) shift(c, (i - j) * 0.42); const cx = 84 - (g * m) / 2 + g * (i + 0.5); c.b[0] = cx - 100; setText(l, x.w, { max: 40 }); l.b[0] = cx - l.b[2] / 2; return [c, l]; });
     C.root.k = [...kids.filter((k) => !ms.includes(k) && !ws.includes(k) && (k.n !== 'Spark' || m === 2)), ...made];
-    C.text('Detail', m ? `BIGGEST: ${f1(maxBy(u, (x) => x.by).by)}-PT UNDERDOG` : 'NO UPSETS ON YOUR WATCH');
+    C.text('Detail', !proj ? (m ? `CLOSEST: BY ${f1(minBy(u, (x) => x.by).by)}` : 'NONE BY LESS THAN 10') : m ? `BIGGEST: ${f1(maxBy(u, (x) => x.by).by)}-PT UNDERDOG` : 'NO UPSETS ON YOUR WATCH');
   });
   S.in('Card · top score', (C) => {
     const wk = F.reg.filter((t) => t.rank === 1).map((t) => t.week); C.text('Number', wk.length, { max: 50 }); follow(C.one('Label'), C.one('Number'), 9); if (wk.length === 1) C.text('Label', 'WEEK AS\nTOP SCORER');
@@ -71,10 +73,11 @@ const ERAS = { id: '5.2', when: (F) => !!eras(F), bind(S, F) {
 // ------------------------------------------------------------------ turning point
 function beats(F) { // two things that led up to it
   const { M, T, turn } = F; const ev = []; const W = turn.w;
+  const stop = (s) => (s.endsWith('.') ? s : `${s}.`); // "Jr." already has one
   const add = (w, score, text, pid, extra) => { if (w < W && w >= 1) ev.push({ w, score: score - (W - w) * 4, text, pid, ...extra }); };
-  for (const d of T.dropped) if (d.after > 45 && M.pos(d.pid) !== 'DEF') add(d.week, 20 + d.after / 5, `You cut ${M.name(d.pid)}.`, d.pid);
-  for (const d of F.deals) { const p = maxBy(d.got, (x) => M.seasonPts(x, d.week)); add(d.week, 60, `You traded for ${M.name(p)}.`, p); }
-  for (const p of F.pickups) if (p.pts > 40) add(p.week, 20 + p.pts / 4, `You picked up ${M.name(p.pid)}.`, p.pid);
+  for (const d of T.dropped) if (d.after > 45 && M.pos(d.pid) !== 'DEF') add(d.week, 20 + d.after / 5, stop(`You cut ${M.name(d.pid)}`), d.pid);
+  for (const d of F.deals) { const p = maxBy(d.got, (x) => M.seasonPts(x, d.week)); add(d.week, 60, stop(`You traded for ${M.name(p)}`), p); }
+  for (const p of F.pickups) if (p.pts > 40) add(p.week, 20 + p.pts / 4, stop(`You picked up ${M.name(p.pid)}`), p.pid);
   for (const t of F.reg.filter((x) => x.result && x.result !== 'T')) {
     const won = t.result === 'W'; const a = Math.abs(t.pts - t.oppPts); const q = T.costliest?.w === t.week && T.costliest.flips;
     if (a < 6) add(t.week, 58 - a * 3, `You ${won ? 'won' : 'lost'} by ${a < 0.75 && a > 0.25 ? 'half a point' : f1(a)}.${q ? '\nRemember this one.' : ''}`, null, { opp: t.opp, q });
@@ -159,7 +162,7 @@ const TRADE = { id: '5.5', when: (F) => !!F.deal, bind(S, F) {
   const side = (name, ps, tot) => S.in(name, (C) => { C.all(/^Player · /).forEach((n, i) => { const p = ps[i]; if (!p) { C.drop(n); return; } C.in(n, (R) => { R.photo(/^Photo/, p); R.text('Name', F.pn(p), { max: 98 }); R.text('Points', `${f1(val(p))} pts`); }); }); C.text('Total', f1(tot)); });
   side('You sent', gave, d.gavePts); side('You got', got, d.gotPts); const fly = S.one('Dak returns'); if (fly) setPhoto(fly, got[0], F);
   const after = F.reg.filter((t) => t.week >= d.week && t.result); const c = (x) => after.filter((t) => t.result === x).length;
-  S.text('Statement', `${Math.abs(d.net) < 5 ? 'Call the trade a draw.' : d.net > 0 ? `You won the trade by ${f0(d.net)} points.` : `You lost the trade by ${f0(-d.net)} points.`}\n${after.length ? `You went ${rec({ W: c('W'), L: c('L'), T: c('T') })} from then on.` : F.solo ? `You sit ${ord(F.T.place)} of ${M.n}.` : 'Too late to matter.'}`);
+  S.text('Statement', `${Math.abs(d.net) < 5 ? 'Call the trade a draw.' : d.net > 0 ? `You won the trade by ${f0(d.net)} points.` : `You lost the trade by ${f0(-d.net)} points.`}\n${d.picks ? `Not counting ${d.t.picks.length ? 'the draft picks' : 'the waiver money'}.` : after.length ? `You went ${rec({ W: c('W'), L: c('L'), T: c('T') })} from then on.` : F.solo ? `You sit ${ord(F.T.place)} of ${M.n}.` : 'Too late to matter.'}`);
   S.text('Collapse', `AVERAGE WEEKLY RANK: ${f1(F.T.arc.firstHalfRank)} FIRST HALF, ${f1(F.T.arc.secondHalfRank)} SECOND HALF`);
 } };
 

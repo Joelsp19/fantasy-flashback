@@ -38,7 +38,7 @@ const best = (F) => F.pickups.find((p) => p.pts > 0) || null;
 const PICKUP = { id: '6.3', when: (F) => !!best(F), bind(S, F) {
   const p = best(F); face(S, p.pid, F); S.text('Name', F.two(p.pid), { max: 342 }); S.text('Points', `${f1(p.pts)} POINTS IN ${pl(p.starts, 'START').toUpperCase().replace('STARTS', 'STARTS')}`);
   S.in('Twist', (C) => {
-    if (p.bench > p.pts) { C.text('Bench points', f1(p.bench)); C.text('Text', 'MORE POINTS ON YOUR BENCH'); } else if (p.bench > 12) { C.text('Bench points', f1(p.bench)); C.text('Text', 'ALSO SCORED ON YOUR BENCH'); } else { C.text('Bench points', f1(p.pts / p.starts)); C.text('Text', 'POINTS EVERY TIME YOU PLAYED THEM', { max: 316 }); }
+    if (p.bench > p.pts) { C.text('Bench points', f1(p.bench)); C.text('Text', 'MORE POINTS ON YOUR BENCH'); } else if (p.bench > 12) { C.text('Bench points', f1(p.bench)); C.text('Text', 'ALSO SCORED ON YOUR BENCH'); } else { C.text('Bench points', f1(p.pts / p.starts)); C.text('Text', 'POINTS A START, ON AVERAGE', { max: 316 }); }
   });
   const n = F.pickups.length, u = F.unused; S.text('Footer', u === 0 ? `YOU STARTED ALL ${n} OF YOUR PICKUPS` : u * 2 === n ? `HALF OF YOUR ${n} PICKUPS NEVER STARTED A GAME` : `${u} OF YOUR ${n} PICKUPS NEVER STARTED A GAME`);
   const clue = [POSN[F.M.pos(p.pid)] || 'A PLAYER', `YOU ADDED IN WEEK ${p.week}`, `YOU STARTED ${p.starts === 1 ? 'ONCE' : p.starts === 2 ? 'TWICE' : `${p.starts} TIMES`}`];
@@ -62,7 +62,7 @@ const RANKED = { id: '6.4', when: (F) => F.pickups.length >= 3 && !!best(F), bin
   });
   const rest = P.slice(show.length); const cnt = { HIT: P.filter((p) => p.pts >= HIT).length, MISS: P.filter((p) => p.pts < MISS).length }; const meh = P.length - cnt.HIT - cnt.MISS;
   S.in('Joke', (J) => {
-    J.text('Text', rest.length && rest.every((p) => !p.starts) ? (rest.length === 1 ? 'The other one never left your bench.' : `The other ${rest.length} never left your bench.`) : rest.length ? `The other ${rest.length} did even less.` : cnt.HIT > cnt.MISS ? 'You should do this for a living.' : 'At least you were busy.', { max: 326 });
+    J.text('Text', rest.length && rest.every((p) => !p.starts) ? (rest.length === 1 ? 'The other one never left your bench.' : `The other ${rest.length} never left your bench.`) : rest.length ? `The other ${rest.length} did ${Math.max(...rest.map((p) => p.pts)) < Math.min(...show.map((p) => p.pts)) ? 'even less' : 'no better'}.` : cnt.HIT > cnt.MISS ? 'You should do this for a living.' : 'At least you were busy.', { max: 326 });
     J.text('Fact', `${pl(cnt.HIT, 'HIT')} · ${meh} MEH · ${pl(cnt.MISS, 'MISS', 'MISSES')}`);
   });
   S.text('Prompt', P.length === 2 ? 'And the other one?' : `And the other ${P.length - 1}?`);
@@ -73,12 +73,12 @@ const times = (n) => (n === 1 ? 'ONCE' : n === 2 ? 'TWICE' : `${n} TIMES`);
 const BLIND = {
   recency: ['Recency\nbias', (x) => (x.n ? `${times(x.n)} YOU ADDED A PLAYER\nRIGHT AFTER THEIR BREAKOUT GAME` : null), 'You keep buying last week’s points.'],
   sunk: ['Sunk\ncost', (x) => (x.v ? `${pl(x.v, 'START')} FOR EARLY PICKS\nWHO WERE ICE COLD`.toUpperCase() : null), 'You kept starting cold early picks.'],
-  complacency: ['Complacency', (x) => (x.v > 0 ? 'YOU CHANGED YOUR LINEUP LESS\nAFTER A WIN' : null), 'You changed less after a win.'],
-  lossAversion: ['Loss\naversion', (x) => (x.v > 0 ? 'ONE LOSS, AND YOU WENT\nSTRAIGHT BACK TO PROJECTIONS' : null), 'You trusted projections more after a loss.'],
+  complacency: ['Complacency', (x) => (x.v > 0 ? 'YOU MADE FEWER MOVES\nAFTER A WIN' : null), 'You made fewer moves after a win.'],
+  lossAversion: ['Loss\naversion', (x) => (x.v > 0.01 ? 'YOUR LINEUP STUCK CLOSER TO\nPROJECTIONS AFTER A LOSS' : null), 'You trusted projections more after a loss.'],
   panic: ['Panic\nmoves', (x) => (x.v ? `${pl(x.v, 'PLAYER')} DITCHED\nAFTER A BAD GAME` : null), 'One bad game and they were gone.'],
   overconfidence: ['Over-\nconfidence', (x) => (x.v ? `${times(x.v)} YOU OVERRULED THE\nPROJECTIONS AND GOT IT WRONG` : null), 'You overruled projections and paid for it.'],
-  herd: ['Herd\nmentality', (x) => (x.n ? `${pl(x.n, 'CLAIM')} ON PLAYERS\nEVERYONE ELSE WANTED TOO` : null), 'You chased the players everyone wanted.'],
-  attachment: ['Player\nattachment', (x, F) => (x.ex && x.weeks ? `${x.weeks} WEEKS HOLDING ON TO\n${up(F.fn(x.ex))}` : null), 'Letting go isn’t your thing.'],
+  herd: ['Herd\nmentality', (x) => (x.n ? `${pl(x.n, 'CLAIM')} ON PLAYERS\nSOMEONE ELSE WANTED TOO` : null), 'You chased the players everyone wanted.'],
+  attachment: ['Player\nattachment', (x, F) => (x.ex && x.weeks ? `${x.weeks} WEEKS WITH\n${up(F.fn(x.ex))}` : null), 'Letting go isn’t your thing.'],
 };
 // two of the tests are read indirectly from lineups, so a clear count wins when it's close
 const tested = (k, F) => !((F.kind.proj === false && /^(lossAversion|overconfidence)$/.test(k)) || (F.solo && /^(lossAversion|complacency)$/.test(k)));
@@ -91,6 +91,7 @@ const HEAD = { id: '6.5', when: (F) => blind(F).length >= 2, bind(S, F) {
 
 // ------------------------------------------------------------------ the draft
 const draft = (F) => (F.L.draftValues || []).filter((p) => p.rid === F.rid).sort((a, b) => a.pick - b.pick);
+const from = (p) => (p.cost != null ? `$${p.cost}` : `#${p.pick}`);
 const verdict = (p) => (p.value >= 20 ? 'boom' : p.value <= -20 ? 'bust' : 'fair');
 const SHOW_AT = (i) => 0.11 * i, TELL_AT = [4.75, 4.99, 5.23, 5.47, 5.71, 5.95, 6.19, 6.68, 6.92, 7.16, 7.4, 7.64, 7.88, 8.12];
 const DRAFT = { id: '7.1', when: (F) => draft(F).length >= 5, bind(S, F) {
@@ -101,29 +102,29 @@ const DRAFT = { id: '7.1', when: (F) => draft(F).length >= 5, bind(S, F) {
     const k = verdict(p); const j = tpl[k][0]; const c = clone(cards[j]); c.n = `Pick ${p.pick} · ${k}`; c.b = [i % 2 ? 184 : 6, 49 + 74 * (i >> 1), 200, 200];
     const dA = SHOW_AT(i) - SHOW_AT(j), dV = TELL_AT[i] - TELL_AT[j]; // arriving and being judged are two separate moments
     const go = (n) => { for (const t in n.a || {}) n.a[t] = n.a[t].map(([at, v, e]) => [at > 4 ? at + dV : at > 0 ? at + dA : 0, v, e]); (n.k || []).forEach(go); }; go(c);
-    S.in(c, (C) => { C.photo(/^Photo/, p.pid); C.text('Name', F.pn(p.pid), { max: 98 }); C.all(/^Pick → /).forEach((n) => C.text(n, /finish/.test(n.n) && !/\?$/.test(n.T.s) ? `#${p.pick} → ${ord(p.ptsRank)}` : `#${p.pick} → ?`, { max: 98 })); }); return c;
+    S.in(c, (C) => { C.photo(/^Photo/, p.pid); C.text('Name', F.pn(p.pid), { max: 98 }); C.all(/^Pick → /).forEach((n) => C.text(n, /finish/.test(n.n) && !/\?$/.test(n.T.s) ? `${from(p)} → ${ord(p.ptsRank)}` : `${from(p)} → ?`, { max: 98 })); }); return c;
   });
   const at = host.k.indexOf(cards[0]); host.k = host.k.filter((x) => !cards.includes(x)); host.k.splice(at, 0, ...made);
   const boom = all.filter((p) => verdict(p) === 'boom'), bust = all.filter((p) => verdict(p) === 'bust'); const fair = all.length - boom.length - bust.length;
   const lastBust = Math.max(0, ...bust.map((p) => p.round)), firstBoom = Math.min(99, ...boom.map((p) => p.round));
-  S.text('Sub', `YOUR ${all.length} DRAFT PICKS: WHERE YOU TOOK THEM → WHERE THEY FINISHED`);
-  S.text('Statement', boom.length >= 2 && bust.length >= 2 && lastBust < firstBoom ? `Every bust went in the first ${lastBust} rounds.\nEvery boom came after.` : boom.length > bust.length + 2 ? 'Your league should have\npaid attention.' : bust.length > boom.length + 2 ? 'The draft guide would like\na word with you.' : bust.length && boom.length ? `Best pick: ${F.pn(maxBy(all, (p) => p.value).pid)}.\nWorst: ${F.pn(maxBy(all, (p) => -p.value).pid)}.` : 'Nobody soared.\nNobody crashed.', { max: 322 });
+  S.text('Sub', `YOUR ${all.length} DRAFT PICKS: ${all[0].cost != null ? 'WHAT YOU PAID' : 'WHERE YOU TOOK THEM'} → WHERE THEY FINISHED`);
+  S.text('Statement', boom.length >= 2 && bust.length >= 2 && lastBust < firstBoom && all[0].cost == null ? `Every bust went in the first ${lastBust} rounds.\nEvery boom came after.` : boom.length > bust.length + 2 ? 'Your league should have\npaid attention.' : bust.length > boom.length + 2 ? 'The draft guide would like\na word with you.' : bust.length || boom.length ? `Best pick: ${F.pn(maxBy(all, (p) => p.value).pid)}.\nWorst: ${F.pn(maxBy(all, (p) => -p.value).pid)}.` : 'Nobody soared.\nNobody crashed.', { max: 322 });
   S.text('Count', `${pl(boom.length, 'BOOM')} · ${pl(bust.length, 'BUST')} · ${fair} AS EXPECTED`);
-  S.text('Footnote', `Finish = season points rank among all ${F.L.draftValues.length} drafted players.\nBoom or bust = 20+ spots off the pick.`);
+  S.text('Footnote', `Finish = season points rank among all ${F.L.draftValues.length} drafted players.\nBoom or bust = 20+ spots off the ${all[0].cost != null ? 'price' : 'pick'}.`);
   S.text('Prompt', boom.length ? 'Which ones boomed?' : 'How did they do?');
 } };
 
 // ------------------------------------------------------------------ MVP
 const MVP = { id: '8.1', when: (F) => F.A.mvp?.startedPts > 0, bind(S, F) {
   const m = F.A.mvp; face(S, m.pid, F); S.text('Name', F.fn(m.pid), { max: 346 }); S.text('Points', f1(m.startedPts), { max: 350 });
-  S.text('Fact', `POINTS IN YOUR LINEUP.\n${Math.round((100 * m.startedPts) / F.T.PFall)}% OF EVERYTHING YOU SCORED.`);
+  S.text('Fact', `POINTS IN YOUR LINEUP.\n${m.startedPts > F.T.PFall ? 'MORE THAN EVERYONE ELSE COMBINED.' : `${Math.round((100 * m.startedPts) / F.T.PFall)}% OF EVERYTHING YOU SCORED.`}`);
   S.all(/^Spin /).forEach((n, i) => S.text(n, f1(([84.2, 141.7, 97.3, 186.3, 120.8, 170, 203.5, 146.1, 183.8, 211.6][i % 10] * m.startedPts) / 220.1), { max: 350 }));
 } };
 
 // ------------------------------------------------------------------ the cast
 function cast(F) {
   const { A, M } = F; const used = new Set(F.A.mvp && F.starters.length > 8 ? [F.A.mvp.pid] : []); const out = [];
-  const range = (a) => `${f1(Math.min(...a.startList))} TO ${f1(Math.max(...a.startList))} POINTS`;
+  const range = (a) => `${f1(Math.min(...a.startList)).replace('-', '−')} TO ${f1(Math.max(...a.startList))} POINTS`;
   const roles = [
     ['The ride\nor die', A.rideOrDie, (a) => pl(a.startList.length, 'START').toUpperCase()], ['The roller\ncoaster', A.rollerCoaster, range],
     ['The silent\nassassin', A.silentAssassin, (a) => `+${f1(-a.short)} VS PROJECTIONS`], ['The\nheartbreaker', A.heartbreaker, (a) => `LET YOU DOWN ${a.under} OF ${a.startList.length}`],
@@ -160,14 +161,14 @@ const FLING = { id: '8.3', when: (F) => !!fling(F), bind(S, F) {
 
 // ------------------------------------------------------------------ the prisoner
 const PRISONER = { id: '8.4', when: (F) => (F.A.prisoner?.benched.length || 0) >= 4, bind(S, F) {
-  const p = F.A.prisoner; const n = p.benched.length; face(S, p.pid, F); S.text('Name', F.two(p.pid), { max: 342 }); S.text('Stat', `BENCHED ${n} OF ${p.rostered.length} WEEKS`);
+  const p = F.A.prisoner; const n = p.benched.length; face(S, p.pid, F); S.text('Name', F.two(p.pid), { max: 342 }); S.text('Stat', `BENCHED IN ${n} OF ${p.rostered.length} GAMES`);
   const box = S.one('Tally');
   if (box) { // five-bar gates: four strokes, then one across
     const up1 = box.k.find((k) => k.n === 'Mark 1'), across = box.k.find((k) => k.n === 'Mark 5'); const gates = Math.ceil(n / 5); const width = 112; const s = Math.min(1, 340 / (gates * width)); const total = (gates - (n % 5 ? 1 - ((n % 5) * 20) / width : 0)) * width * s; const x0 = 110 - total / 2;
     box.k = Array.from({ length: n }, (_, i) => { const g = Math.floor(i / 5), j = i % 5; const c = clone(j === 4 ? across : up1); if (j === 4) { c.x = [...c.x]; c.x[4] = x0 + (g * width + 3.8) * s; c.x[6] *= s; } else c.b = [x0 + (g * width + 14 + 20 * j) * s, 4, 6 * Math.max(0.7, s), 46]; if (c.a) { const t = 3.3 + (1.4 * i) / Math.max(1, n - 1); c.a = { OPACITY: [[0, 0, 0], [t - 0.05, 0, 0], [t, 1, 0]] }; } return c; });
   }
   const sat = p.benched.map((w) => ({ w, v: F.M.ptsOf(p.pid, w) })); const top = maxBy(sat, (x) => x.v);
-  S.text('Fact', top.v < 6 ? 'HONESTLY? PROBABLY\nFOR THE BEST.' : `SCORED ${f1(top.v)} IN ${top.w === p.rostered[0] ? 'THE FIRST WEEK' : `WEEK ${top.w}`}.\nON YOUR BENCH.`);
+  S.text('Fact', top.v < 6 ? 'HONESTLY? PROBABLY\nFOR THE BEST.' : `SCORED ${f1(top.v)} IN ${top.w === F.M.weeks[0] ? 'THE FIRST WEEK' : `WEEK ${top.w}`}.\nON YOUR BENCH.`);
 } };
 
 // ------------------------------------------------------------------ public enemy

@@ -79,7 +79,7 @@ const SEASON = { id: '3.1', bind(S, F) {
   const { T, M, R } = F; const reg = F.reg.filter((t) => t.result); const n = Math.max(reg.length, 1); const short = F.gapWins;
   if (F.solo) soloSeason(S, F); else {
   const w = (x) => `${word(Math.floor(x))}${x % 1 ? ' and a half' : ''} win${x === 1 ? '' : 's'}`;
-  S.text('Headline', !F.line ? 'Your\nseason' : F.in ? (F.clear >= 1 ? `${w(F.clear)}\nclear` : 'Just\nsqueaked in') : short > 0 ? `${w(short)}\nshort` : 'Out on a\ntiebreak', { max: 340 });
+  S.text('Headline', !F.line ? 'Your\nseason' : F.in ? (F.clear >= 1 ? `${w(F.clear)}\nclear` : F.regDone ? 'Just\nsqueaked in' : 'Just\nhanging on') : short > 0 ? `${w(short)}\nshort` : `${F.regDone ? 'Out' : 'Behind'} on a\n${short < 0 ? 'technicality' : 'tiebreak'}`, { max: 340 });
   S.text('Playoff line label', F.line ? `PLAYOFF LINE: ${rec(F.line)}` : 'BREAK EVEN');
   // one chip per week
   const box = S.one('Weeks (W / L)'); const gap = Math.min(21.5, 301 / n); const streaks = runs(reg.map((t) => t.result));

@@ -42,7 +42,7 @@ const INJURY = { id: '10.6', drawn: true, when: (F) => F.inj.real && F.M.rids.so
 } };
 
 // ------------------------------------------------------------------ the roster timeline
-const weeksOf = (F) => (F.chop ? F.tws.map((t) => t.week) : F.M.weeks); // a chopped team's chart ends with it
+const weeksOf = (F) => F.tws.map((t) => t.week); // a team's chart ends when its season does
 function history(F) {
   const { M, T, inj, rid } = F; const W = weeksOf(F); const on = (pid, w) => !!M.tw[rid][w]?.players.includes(pid); const last = W[W.length - 1];
   const how = (pid, w, dir) => { const t = M.done.filter((x) => x[dir]?.[pid] === rid && Math.abs(x.week - w) <= 1).sort((a, b) => Math.abs(a.week - w) - Math.abs(b.week - w))[0]; return t ? (t.type === 'trade' ? 'trade' : 'wire') : null; };

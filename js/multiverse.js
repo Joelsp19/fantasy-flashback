@@ -22,12 +22,12 @@ export function playoffOdds(M, sims = 600) {
   const fullReg = []; // include unplayed regular-season weeks for in-progress seasons
   const lastReg = M.pws < 99 ? M.pws - 1 : Math.max(...reg, 14);
   for (let w = 1; w <= lastReg; w++) fullReg.push(w);
-  // schedules for unplayed weeks are unknown publicly unless matchups exist; we only simulate weeks with matchup ids
   const pairs = {};
   for (const w of fullReg) {
     pairs[w] = [];
     const seen = new Set();
     for (const r of M.rids) { const t = M.tw[r][w]; if (t && t.opp != null && !seen.has(r)) { pairs[w].push([r, t.opp]); seen.add(r); seen.add(t.opp); } }
+    if (!pairs[w].length) pairs[w] = M.upcoming[w] || [];
   }
   const allPts = M.rids.flatMap(r => reg.map(w => M.tw[r][w]?.pts).filter(x => x != null));
   const lgMean = mean(allPts); const lgSd = sd(allPts) || 20;
@@ -50,6 +50,7 @@ export function playoffOdds(M, sims = 600) {
         const score = {};
         for (const r of M.rids) { score[r] = mu[r] + gauss(rand) * lgSd; PF[r] += score[r]; }
         for (const [a, b] of pairs[w]) { if (score[a] > score[b]) W[a]++; else W[b]++; }
+        if (M.medianGames) [...M.rids].sort((a, b) => score[b] - score[a]).slice(0, M.n >> 1).forEach(r => W[r]++); // the top half also beats the median
       }
       const order = [...M.rids].sort((a, b) => W[b] - W[a] || PF[b] - PF[a]);
       for (let i = 0; i < N; i++) made[order[i]]++;
@@ -74,7 +75,7 @@ export function oddsStories(M, odds) {
     const w = weeks[i];
     for (const r of M.rids) {
       const t = M.tw[r][w]; if (!t || t.result !== 'L') continue;
-      impacts.push({ w, victim: r, assassin: t.opp, drop: odds[weeks[i - 1]][r] - odds[w][r] });
+      impacts.push({ w, victim: r, assassin: t.opp, after: odds[w][r], drop: odds[weeks[i - 1]][r] - odds[w][r] });
     }
   }
   const assassin = maxBy(impacts, x => x.drop);
@@ -96,6 +97,7 @@ export function alternateUniverse(M) {
         const opp = tb.opp === a ? b : tb.opp;
         const op = M.tw[opp][w].pts;
         if (ta.pts > op) W++; else if (ta.pts < op) L++; else T++;
+        if (M.medianGames) { if (ta.pts > ta.median) W++; else if (ta.pts < ta.median) L++; else T++; } // the same whoever you play
       }
       mat[a][b] = { W, L, T };
     }
@@ -111,20 +113,20 @@ function makeSim(M) {
   function rescore(rid, w, add = [], remove = []) {
     const t = M.tw[rid][w]; if (!t) return 0;
     add = add.filter(p => !t.players.includes(p)); // already on the roster: the real lineup decision stands
-    const starters = [...t.starters];
+    const starters = [...t.starters, ...t.empty.map(() => null)]; const slots = [...t.slots, ...t.empty];
     const rem = new Set(remove);
     const bench = [...t.bench.filter(p => !rem.has(p)), ...add];
     // vacated slots
     starters.forEach((s, i) => {
       if (!rem.has(s)) return;
-      const cand = bench.filter(b => M.eligible(b, M.slots[i])).sort((a, b) => valFor(b, w) - valFor(a, w))[0];
+      const cand = bench.filter(b => M.eligible(b, slots[i])).sort((a, b) => valFor(b, w) - valFor(a, w))[0];
       starters[i] = cand || null; if (cand) bench.splice(bench.indexOf(cand), 1);
     });
     // added players push out the weakest-projected eligible starter
     for (const p of add) {
       if (starters.includes(p) || !bench.includes(p)) continue;
       let worst = -1; let wv = Infinity;
-      starters.forEach((s, i) => { if (s && M.eligible(p, M.slots[i]) && valFor(s, w) < wv) { wv = valFor(s, w); worst = i; } else if (!s && M.eligible(p, M.slots[i])) { wv = -1; worst = i; } });
+      starters.forEach((s, i) => { if (s && M.eligible(p, slots[i]) && valFor(s, w) < wv) { wv = valFor(s, w); worst = i; } else if (!s && M.eligible(p, slots[i])) { wv = -1; worst = i; } });
       if (worst >= 0 && valFor(p, w) > wv) { const out = starters[worst]; starters[worst] = p; bench.splice(bench.indexOf(p), 1); if (out) bench.push(out); }
     }
     return sum(starters.filter(Boolean).map(p => M.ptsOf(p, w)));
@@ -189,7 +191,7 @@ export function multiverseFor(M, rid, T, L, altU) {
   const before = (w) => { const i = txs.findIndex(t => t.week > w); return (i < 0 ? txs.length : i) - 1; };
   const at = (w, ok) => { const i = txs.findIndex(t => t.week === w && ok(t)); return i < 0 ? before(w) : i; };
   // the weeks whose result changes for this manager
-  const flipped = (pts) => M.regWeeks.filter(w => { const t = M.tw[rid][w]; return t && t.opp != null && Math.sign(pts(rid, w) - pts(t.opp, w)) !== Math.sign(t.pts - t.oppPts); });
+  const flipped = (pts) => M.regWeeks.filter(w => { if (!M.tw[rid][w]) return false; const a = M.recordOf(rid, [w]), b = M.recordOf(rid, [w], pts); return a.W !== b.W || a.L !== b.L; });
   const push = (s) => {
     if (s.from > lastReg && s.kind !== 'lineup') return;
     const ptsFn = sim.override(s.changes);
@@ -207,12 +209,12 @@ export function multiverseFor(M, rid, T, L, altU) {
     push({ kind: 'trade', label: `never made the week ${d.week} trade`, detail: d, from: d.week, changes });
   }
   // 2) keep each dropped player (only the meaningful ones)
-  for (const d of T.dropped.filter(x => x.after >= 25).sort((a, b) => b.after - a.after).slice(0, 6)) {
+  for (const d of T.dropped.filter(x => x.after > 0).sort((a, b) => b.after - a.after)) {
     const changes = replay(M, txs, at(d.week, t => t.drops?.[d.pid] === rid), d.week, { [d.pid]: { h: rid, r: null } });
     push({ kind: 'drop', label: `never dropped ${M.name(d.pid)}`, pid: d.pid, from: d.week, changes });
   }
   // 3) win each failed waiver claim
-  for (const b of L.waiverBattles.filter(b => b.loser === rid).slice(0, 8)) {
+  for (const b of L.waiverBattles.filter(b => b.loser === rid)) {
     const k = at(b.week, t => t.adds?.[b.pid] === b.winner); const start = { [b.pid]: { h: rid, r: b.winner } };
     if (txs[k]?.adds?.[b.pid] === b.winner) for (const [p, x] of Object.entries(txs[k].drops || {})) start[p] = { h: x, r: null };
     push({ kind: 'waiver', label: `won the waiver claim for ${M.name(b.pid)}`, pid: b.pid, rival: b.winner, from: b.week, changes: replay(M, txs, k, b.week, start) });
@@ -221,7 +223,7 @@ export function multiverseFor(M, rid, T, L, altU) {
   for (const w of M.regWeeks) {
     const t = M.tw[rid][w]; if (!t || t.result !== 'L') continue;
     let best = null;
-    t.starters.forEach((s, i) => { for (const b of t.bench) if (M.eligible(b, M.slots[i])) { const g = M.ptsOf(b, w) - M.ptsOf(s, w); if (!best || g > best.g) best = { s, b, g }; } });
+    t.starters.forEach((s, i) => { for (const b of t.bench) if (M.eligible(b, t.slots[i])) { const g = M.ptsOf(b, w) - M.ptsOf(s, w); if (!best || g > best.g) best = { s, b, g }; } });
     if (best && best.g > t.oppPts - t.pts) {
       push({ kind: 'lineup', label: `started ${M.name(best.b)} over ${M.name(best.s)} in week ${w}`, from: w,
         changes: [{ rid, from: w, to: w, add: [best.b], remove: [best.s] }], swap: best, w });
@@ -252,9 +254,9 @@ export function championDecider(M) {
   const games = M.playoffGames(M.champion).filter(g => g.decided && g.opp != null);
   let best = null;
   for (const g of games) {
-    const t = M.tw[g.opp]?.[g.week]; const c = M.tw[M.champion]?.[g.week]; if (!t || !c) continue;
+    if (M.twoLeg(g.week)) continue; const t = M.tw[g.opp]?.[g.week]; const c = M.tw[M.champion]?.[g.week]; if (!t || !c) continue;
     const deficit = c.pts - t.pts;
-    t.starters.forEach((s, i) => { for (const b of t.bench) if (M.eligible(b, M.slots[i])) {
+    t.starters.forEach((s, i) => { for (const b of t.bench) if (M.eligible(b, t.slots[i])) {
       const gain = M.ptsOf(b, g.week) - M.ptsOf(s, g.week);
       if (gain > deficit && (!best || gain - deficit > best.spare)) best = { rid: g.opp, start: b, sit: s, w: g.week, round: g.round, gain: r2(gain), deficit: r2(deficit), spare: gain - deficit };
     } });
@@ -274,11 +276,11 @@ export function fantasyDNA(M, all, prof, psych) {
       return draftCap + (T.posMoves[ps] || 0) * 2;
     };
     metric[r] = {
-      risk: mean(cvs), activity: T.moves, trades: T.tradeDetails.length, loyalty: (T.draftSurvival ?? 0.5),
-      optimization: T.efficiency, star: prof[r].starShare, adapt: T.uniqueKDef, cycling: T.lineupChurn,
+      risk: mean(cvs), activity: T.moves, trades: T.tradeDetails.length, loyalty: T.draftSurvival ?? null,
+      optimization: M.kind.lineups ? T.efficiency : null, star: prof[r].starShare, adapt: T.uniqueKDef, cycling: T.lineupChurn,
       quant: M.kind.proj === false ? null : T.adherence ?? null, treasure: T.waiverPts, tradeROI: T.tradeROI, young: prof[r].youngShare + prof[r].rookieShare,
       rb: posInvest('RB'), wr: posInvest('WR'),
-      hoard: Math.max(...['QB', 'RB', 'WR', 'TE'].map(ps => mean(M.weeks.filter(w => M.tw[r][w]).map(w => M.tw[r][w].players.filter(p => M.pos(p) === ps).length)) / Math.max(1, M.slots.filter(s => s === ps).length))),
+      ...(() => { const h = ['QB', 'RB', 'WR', 'TE'].map(ps => ({ ps, v: mean(M.weeks.filter(w => M.tw[r][w]).map(w => M.tw[r][w].players.filter(p => M.pos(p) === ps).length)) / Math.max(1, M.slots.filter(s => s === ps).length) })); const top = maxBy(h, x => x.v); return { hoard: top.v, hoardPos: top.ps }; })(),
       panic: psych[r].panic.v,
     };
   }
@@ -288,24 +290,24 @@ export function fantasyDNA(M, all, prof, psych) {
     const m = metric[r]; const p = (k) => P(col(k), m[k]);
     const dims = {
       'Risk-Taking': p('risk'), Activity: p('activity'), Loyalty: p('loyalty'), Optimization: p('optimization'),
-      'Star Dependency': p('star'), Adaptability: p('adapt'), Cycling: p('cycling'),
+      'Star Dependency': p('star'), Adaptability: p('cycling'), Streaming: p('adapt'),
     };
     const rbVsWr = m.rb + m.wr ? m.rb / (m.rb + m.wr) : 0.5;
     const archetypes = [
       ['The Gambler', dims['Risk-Taking'], 'You chase ceilings. Boom-or-bust players and gut calls defined your season.'],
       ['The Quant', m.quant == null ? 0 : p('quant') * 0.9 + dims.Optimization * 0.1, 'Projections are scripture. You trusted the numbers almost every week.'],
       ['The Day Trader', m.trades >= 2 ? p('trades') * 0.7 + dims.Activity * 0.3 : 0, 'The trade button is worn out. Your roster had more turnover than a bad QB.'],
-      ['The Loyalist', dims.Loyalty * 0.7 + (100 - dims.Activity) * 0.3, "You dance with the ones that brought you. Draft day picks stayed put."],
+      ['The Loyalist', m.loyalty == null ? 0 : dims.Loyalty * 0.7 + (100 - dims.Activity) * 0.3, "You dance with the ones that brought you. Draft day picks stayed put."],
       ['Stars and Scrubs', dims['Star Dependency'], 'Two superstars and a prayer. When they ate, you ate.'],
       ['The Treasure Hunter', p('treasure'), 'You dig where others don\'t. The waiver wire was your personal gold mine.'],
-      ['The Autopilot', (100 - dims.Activity) * 0.6 + (100 - dims.Cycling) * 0.4, 'Set it and forget it. You trusted the process (or forgot your password).'],
-      ['The Streamer', m.adapt ? dims.Adaptability : 0, 'K and DEF? Week-to-week rentals. Nothing is permanent in your world.'],
+      ['The Autopilot', M.kind.lineups ? (100 - dims.Activity) * 0.6 + (100 - dims.Adaptability) * 0.4 : 100 - dims.Activity, 'Set it and forget it. You trusted the process (or forgot your password).'],
+      ['The Streamer', m.adapt ? dims.Streaming : 0, 'K and DEF? Week-to-week rentals. Nothing is permanent in your world.'],
       ['The RB Purist', M.kind.usual && rbVsWr > 0.58 ? 50 + (rbVsWr - 0.5) * 200 : 0, 'Zero RB? Never heard of it. You live and die by the ground game.'],
       ['The WR Enthusiast', M.kind.usual && rbVsWr < 0.42 ? 50 + (0.5 - rbVsWr) * 200 : 0, 'Give you all the pass catchers. Target share is your love language.'],
       ['The Prospect Collector', p('young'), 'Youth movement. Rookies and second-year breakouts fill your roster.'],
       ['The Panic Seller', m.panic >= 2 ? p('panic') : 0, 'One bad week and they\'re gone. Patience is not your virtue.'],
       ['The Hoarder', p('hoard') * 0.9, 'Depth at one position, stacked like canned goods before a storm.'],
-      ['The Matchup Scientist', dims.Cycling * 0.5 + dims.Optimization * 0.5, 'Every week is a new experiment, and your lineups follow the matchups.'],
+      ['The Matchup Scientist', M.kind.lineups ? dims.Adaptability * 0.5 + dims.Optimization * 0.5 : 0, 'Every week is a new experiment, and your lineups follow the matchups.'],
       ['The Trade Shark', m.tradeROI != null && m.tradeROI > 0 ? p('tradeROI') : 0, 'You win trades. Ask your league mates, they know.'],
     ].sort((a, b) => b[1] - a[1]);
     const ps = Object.entries(all[r].posMoves).sort((a, b) => b[1] - a[1])[0];
@@ -334,13 +336,18 @@ export function socialNetwork(M, all, L, oddsInfo) {
   const rival = {};
   for (const b of L.waiverBattles) { const k = `${b.loser}>${b.winner}`; rival[k] = (rival[k] || 0) + 1; }
   S.waiverEdges = rival;
+  const tally = (side) => { const n = {}; for (const b of L.waiverBattles) (n[b[side]] = n[b[side]] || new Set()).add(`${b.week}|${b.pid}`); return Object.fromEntries(M.rids.map(r => [r, n[r]?.size || 0])); }; // one fight per player, however many wanted them
+  S.fightsWon = tally('winner'); S.fightsLost = tally('loser');
   // value flows: started points generated by players a manager let go (drops + trades)
   const flows = {}; // giver -> receiver -> pts
+  const held = {}; // player -> who had them, in order, with the week it began
+  for (const p of M.picks) held[p.pid] = [{ r: p.rid, w: 0 }];
+  for (const t of M.done) { for (const [pid, r] of Object.entries(t.drops)) if (!held[pid]) held[pid] = [{ r, w: 0 }]; for (const [pid, r] of Object.entries(t.adds)) { const h = (held[pid] = held[pid] || []); if (h[h.length - 1]?.r !== r) h.push({ r, w: t.week }); } }
   for (const r of M.rids) for (const [pid, a] of Object.entries(all[r].agg)) {
     for (const w of a.started) {
-      // who had this player before r? walk journeys
-      const path = L.journeys[pid] || [];
-      const idx = path.lastIndexOf(r); const prev = idx > 0 ? path[idx - 1] : null;
+      // who had this player right before r, at the time?
+      const path = (held[pid] || []).filter(h => h.w <= w); let idx = path.length - 1; while (idx >= 0 && path[idx].r !== r) idx--;
+      const prev = idx > 0 ? path[idx - 1].r : null;
       if (prev == null || prev === r) continue;
       flows[prev] = flows[prev] || {}; flows[prev][r] = (flows[prev][r] || 0) + M.ptsOf(pid, w);
     }

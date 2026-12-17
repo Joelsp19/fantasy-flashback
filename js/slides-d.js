@@ -8,7 +8,7 @@ const DISTANCE = { id: '9.1', when: (F) => (F.prof.football?.pass_yd || 0) + (F.
   const f = F.prof.football; const yd = f.pass_yd + f.rush_yd + f.rec_yd; const mi = yd / 1760; const n = S.all('Number'); const main = n.find((x) => x.o !== 0); S.text(main, f1(mi), { max: 346 });
   n.filter((x) => x !== main).forEach((x) => S.text(x, f1((parseFloat(x.T.s) * mi) / 6.633), { max: 346 })); S.text('Unit', f1(mi) === '1.0' ? 'mile' : 'miles');
   S.text('Fact', `${f0(yd)} YARDS, ALL PLAYERS COMBINED`);
-  const race = mi >= 13.1 ? 'That’s a half marathon.' : mi >= 10 ? 'Longer than a 10-miler.' : mi >= 6.22 ? 'Longer than a 10K.' : mi >= 3.11 ? 'Longer than a 5K.' : 'A nice little walk.';
+  const race = mi >= 26.2 ? 'Longer than a marathon.' : mi >= 13.1 ? 'Longer than a half marathon.' : mi >= 10 ? 'Longer than a 10-miler.' : mi >= 6.22 ? 'Longer than a 10K.' : mi >= 3.11 ? 'Longer than a 5K.' : 'A nice little walk.';
   S.in('Joke', (J) => J.text('Text', `${race}\nWith ${pl(Math.round(f.rec_drop || 0), 'drop')} on the way.`, { max: 322 }));
 } };
 
@@ -28,7 +28,7 @@ const NFL = { ARI: ['Arizona', 'Cardinals'], ATL: ['Atlanta', 'Falcons'], BAL: [
 export const nflName = (a) => NFL[a] || [a, a];
 const FAN = { id: '9.3', when: (F) => F.prof.nflLoyalty?.[1] > 0 && !!NFL[F.prof.nflLoyalty[0]], bind(S, F) {
   const [ab, pts] = F.prof.nflLoyalty; const [city, nick] = nflName(ab); S.text('Answer', city, { max: 346 }); S.text('Fact', `${f0(pts)} POINTS FROM ${up(nick)} PLAYERS`);
-  const who = F.starters.filter((a) => F.M.teamOfPlayer(a.pid) === ab || F.M.P(a.pid)?.team === ab).filter((a) => a.startedPts > 0).map((a) => a.pid);
+  const gave = F.starters.map((a) => [a.pid, a.started.filter((w) => F.M.teamOfPlayer(a.pid, w) === ab).reduce((s, w) => s + F.M.ptsOf(a.pid, w), 0)]); const who = gave.filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]).map((x) => x[0]);
   const name = (p) => (F.M.pos(p) === 'DEF' ? `the ${F.last(p)} D` : F.last(p)); const n = who.length;
   S.in('Joke', (J) => J.text('Text', n === 1 ? `Okay, it was just one guy:\n${F.fn(who[0])}.` : n === 2 ? `Okay, just two of them:\n${name(who[0])} and ${name(who[1])}.` : n > 2 ? `${name(who[0])}, ${name(who[1])}\nand ${pl(n - 2, 'other')} made you do it.` : 'You can’t hide it\nforever.', { max: 322 }));
   spins(S, /^Spin \d+$/, ['Philly?', 'Cincinnati?', 'Denver?', 'Jacksonville?', 'Miami?'], `${city}?`);
@@ -49,11 +49,11 @@ const NOMAD = { id: '10.2', when: (F) => (F.L.nomad?.path.length || 0) >= 2, bin
 
 // ------------------------------------------------------------------ league insights
 const TOP = [
-  ['BUTTERFINGERS', 'DROPS', (f) => f.rec_drop, f0], ['BIG-PLAY MACHINE', '20+ YARD PLAYS', (f) => f.explosive, f0], ['TOUCHDOWN OR BUST', 'OF POINTS FROM TDS', (f) => f.tdDependency, 0], ['CATCH COLLECTOR', 'FROM CATCHES ALONE', (f) => f.receptionShare, 0],
+  ['BUTTERFINGERS', 'DROPS', (f) => f.rec_drop, f0], ['BIG-PLAY MACHINE', '20+ YARD CATCHES', (f) => f.explosive, f0], ['TOUCHDOWN OR BUST', 'OF POINTS FROM TDS', (f) => f.tdDependency, 0], ['CATCH COLLECTOR', 'FROM CATCHES ALONE', (f) => f.receptionShare, 0],
   ['RED-ZONE REGULAR', 'LOOKS', (f) => f.redZone, f0], ['GARBAGE-TIME KING', 'POINTS', (f) => f.garbage, f0], ['DUMP-OFF KING', 'FROM RB CATCHES', (f) => f.rbRecShare, 0], ['RUN AFTER CATCH', 'YARDS', (f) => f.rec_yar, f0], ['ALL VOLUME', 'POINTS A TOUCH', (f) => -f.ptsPerOpp, (v) => (-v).toFixed(2)],
 ];
 const LEAGUE = { id: '10.3', when: (F) => !!F.prof.football && F.M.rids.every((r) => F.C.prof[r].football), bind(S, F) {
-  const rows = TOP.map(([stat, unit, f, fmt]) => { const r = maxBy(F.M.rids.filter((x) => Number.isFinite(f(F.C.prof[x].football))), (x) => f(F.C.prof[x].football)); const v = r == null ? 0 : f(F.C.prof[r].football); return { stat, unit, r, v: fmt ? fmt(v) : `${Math.round(v * 100)}%` }; }).filter((x) => x.r != null);
+  const rows = TOP.map(([stat, unit, f, fmt]) => { const r = maxBy(F.M.rids.filter((x) => Number.isFinite(f(F.C.prof[x].football))), (x) => f(F.C.prof[x].football)); const v = r == null ? 0 : f(F.C.prof[r].football); if (!v) return { r: null }; if (f(F.C.prof[F.rid].football) === v) return { stat, unit, r: F.rid, v: fmt ? fmt(v) : `${Math.round(v * 100)}%` }; return { stat, unit, r, v: fmt ? fmt(v) : `${Math.round(v * 100)}%` }; }).filter((x) => x.r != null);
   const nodes = S.all(/^Row \d+$/); const hi = nodes.findIndex((n) => n.f?.[0] === '$highlight'); const mine = rows.findIndex((x) => x.r === F.rid); // your own line is the big reveal
   if (hi >= 0 && mine >= 0) { const [m] = rows.splice(mine, 1); rows.splice(Math.min(hi, rows.length), 0, m); }
   if (hi >= 0 && mine < 0 && S.one('Prompt')) { // you lead nothing: no question, and that line flips in turn with the rest
@@ -95,7 +95,7 @@ const EVERYONE = { id: '11.1', bind(S, F) {
     G.root.k = [...made, ...G.root.k.filter((k) => !cols.includes(k))];
   });
   const run = (k) => { const z = wk.slice(0, k); const w = z.reduce((a, b) => a + b.win, 0); return `${w}–${z.length * o - w}`; }; S.all(/^Spin \d+$/).forEach((x, i) => S.text(x, run(Math.max(1, Math.round((wk.length * [1, 3, 5, 8, 11][i % 5]) / 14))), { max: 356 }));
-  const pct = A.W / Math.max(1, A.W + A.L); const lean = T.place - F.apRank; // positive: better than the table says
+  const pct = A.W / Math.max(1, A.W + A.L); const lean = T.seed - F.apRank; // positive: better than the table says
   const zero = wk.filter((x) => x.win === 0), full = wk.filter((x) => x.win === o); const many = (z) => `WEEK${z.length > 1 ? 'S' : ''} ${list(z.slice(0, 3).map((x) => x.w)).toUpperCase()}`;
   S.in('Joke', (J) => {
     J.text('Text', lean >= 2 ? 'The schedule owes you\nan apology.' : lean <= -2 ? 'Send the schedule\na thank-you card.' : pct < 0.45 ? 'The schedule wasn’t the\nproblem.' : pct > 0.55 ? 'Anyone. Any week.\nYou were ready.' : 'Perfectly, painfully\naverage.');
@@ -147,7 +147,7 @@ function poolBreak(S) {
 const LUCKY = { id: '11.3', bind(S, F) {
   poolBreak(S);
   const { T } = F; const m = mood(F); ball(S, F); S.text('Answer text', { lucky: T.luck >= 1.75 ? 'Very.' : 'A little', un: 'The opposite', no: 'Not really' }[m], { max: 346 });
-  S.text('Fact', `YOU WON ${pl(T.h2hW, 'GAME').toUpperCase()}. YOU DESERVED ${f1(T.xW)}.`);
+  S.text('Fact', `YOU WON ${pl(T.h2hW, F.M.medianGames ? 'MATCHUP' : 'GAME').toUpperCase()}. YOU DESERVED ${f1(T.xW)}.`);
   S.in('Joke', (J) => J.text('Text', { lucky: 'Don’t tell the group chat.\nThey already know.', un: 'You have our full permission\nto complain.', no: F.in ? 'You earned every bit of it.\nAnnoying, isn’t it?' : 'So you can’t blame luck.\nSorry.' }[m], { max: 322 }));
 } };
 
