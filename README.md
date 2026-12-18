@@ -1,9 +1,9 @@
 # Fantasy Flashback
 
 A mobile-first, animated story recap of a **Sleeper** fantasy football season. Enter a league ID
-(or look one up by username), pick a team, and tap through up to 48 slides: the season, personal
-stats, manager skills, the draft, players, team identity, the league, luck, the multiverse, the play
-of the year, the league's people, fantasy DNA, and pictures to share.
+(or look one up by username), pick a team, and tap through up to 44 slides: the season, the draft,
+the waiver wire, trading, the players, funny facts, league awards, the multiverse, the play of the year and
+fantasy DNA, and six pictures to share. Most parts open with a short animated intro.
 
 ## Run it
 
@@ -20,7 +20,7 @@ The browser talks to Sleeper's public API directly; there is no backend.
 Deep links: `#/league/<leagueId>` opens the team picker, `#/league/<leagueId>/team/<rosterId>` opens a
 story, and `#/league/<leagueId>/team/<rosterId>/<topic>` or `/<topic>.<detail>` jumps to a specific slide (1-based; the URL updates as you move).
 
-Navigation: the story runs in order, one slide at a time. Tap, swipe left or up, scroll down, arrow right or down, or the button goes to the next slide; tapping the left edge, swiping right or down, scrolling up, or arrow left or up goes back. Nothing advances on its own, and people who prefer reduced motion get finished slides without animation.
+Navigation: the story runs in order, one slide at a time. Tap, swipe left or up, scroll down, arrow right or down, or the button goes to the next slide; tapping the left edge, swiping right or down, scrolling up, or arrow left or up goes back. Only the intros move on by themselves once they finish. People who prefer reduced motion get finished slides without animation, and nothing advances on its own.
 
 ## How it works
 
@@ -33,19 +33,30 @@ Navigation: the story runs in order, one slide at a time. Tap, swipe left or up,
 | `js/multiverse.js` | Playoff odds (Monte Carlo), alternate schedules, counterfactual "what if" engine, champion decider, Fantasy DNA, social network |
 | `js/facts.js` | Everything the slides say about one manager: turning point, trophies, play of the year, best pickup… |
 | `js/slides-a.js` … `slides-e.js` | Fill each designed slide with that manager's numbers, names, photos and copy. `when` skips a slide that has nothing to say |
-| `js/slides-f.js` | The two slides drawn in code instead of Figma: the injury report and the roster timeline |
+| `js/slides-g.js` | Slides drawn in code: scoring range, best and worst week, best and worst pick, trades, roster age, where you stand, point sources, superlatives, front page, football card, scoreboard |
+| `js/meta.js` | The running order, and each slide's part, controls, button and name. Take a line out to drop a slide |
+| `js/kind.js` | What kind of league it is, and which slides need a certain kind |
+| `js/slides-f.js` | Parked, not loaded: the injury report and the roster timeline |
 | `js/injuries.js` | Weeks lost to injury, and averages dragged down by games a player left hurt |
 | `js/bindkit.js` | Helpers for that: set text, swap photos, resize bars, redraw lines, shift timing |
 | `js/scene.js` | Plays a slide: a layer tree with keyframes, exported from the Figma design |
 | `js/deck.js` | Picks the slides, joins each one to the slide before it, loads ahead |
 | `js/story.js` | Swipe/tap/keyboard navigation and the controls on top |
+| `js/sound.js`, `audio/*.mp3` | The music: one piece per part of the story, the on/off switch and the credits |
 | `js/play.js` | Works out the play of the year: lineups, route, coverage, tackler and timing |
 | `js/track.js` | Anonymous visitor counts |
 | `js/paint.js`, `js/share.js` | Draw a finished slide as a 1170×2532 image, and the panel to save or share it |
-| `data/scenes/*.json` | The 46 designed slides plus the trophy art |
+| `data/scenes/*.json` | The designed slides, the trophy art and the art for `slides-g.js`. Slides that aren't in `meta.js` are parked: their files stay, but nothing loads them |
 | `data/plays/<season>.json` | The biggest plays of each week, from nflverse |
 | `data/injuries/<season>.json` | IR lists, injury reports and games left early, from nflverse |
 | `tools/build-plays.py` | Rebuilds the plays and injuries files |
+
+## Music
+
+Each part of the story has its own looping piece, listed at the top of `js/sound.js`. All are by Kevin MacLeod
+(incompetech.com), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), shortened and re-encoded.
+The licence requires the credits shown on the first page. To use another piece, replace its file in `audio/`, update
+its line in `js/sound.js`, and check that its licence allows use in an app.
 
 ## One edition a year
 
@@ -105,8 +116,7 @@ League IDs, team names and usernames are never sent.
   was on IR, PUP or the injury report, and didn't play. Only players who matter count: 7+ points a game, or
   drafted in the first eight rounds. Points lost = their usual score for each of those weeks (an estimate).
   "Left early" means under 60% of their usual snaps, and either the play-by-play says they were hurt or they
-  were out or on IR the next game. Seasons without an injuries file skip the injury report slide, and the
-  timeline marks weeks a regular didn't play as "Missed".
+  were out or on IR the next game. Seasons without an injuries file skip the "Most injured" superlative.
 - **Monday Night Miracles / garbage time** use each NFL game's date to split pre-Monday and Monday scoring.
 - **Multiverse:** opponents' scores never change unless the scenario touches their roster; lineups in
   alternate timelines follow Sleeper projections (no hindsight); an added player starts only if they

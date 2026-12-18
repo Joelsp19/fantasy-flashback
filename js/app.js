@@ -6,6 +6,7 @@ import { Deck } from './deck.js';
 import { Story } from './story.js';
 import { openShare } from './share.js';
 import { playVideo } from './slides-e.js';
+import { PIECES, CREDIT } from './sound.js';
 import { counting, track, visit } from './track.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -53,6 +54,7 @@ function showLanding(error = '') {
         <div id="user-leagues" class="list"></div>
       </details>
       <p class="fine">Works with any public ${SEASON} Sleeper league.<br>Your league stays in your own browser.${counting ? '<br>We count visits and which slides get shared, never who or which league.' : ''}</p>
+      <details class="credits"><summary>Music credits</summary><p class="fine">${Object.values(PIECES).map((p) => `“${p.title}”`).join(', ')} by <a href="${CREDIT.url}" target="_blank" rel="noopener">${CREDIT.by}</a>, <a href="${CREDIT.licenseUrl}" target="_blank" rel="noopener">${CREDIT.license}</a>. Shortened to loop.</p></details>
     </main>`;
   app.querySelector('#league-form').onsubmit = (e) => {
     e.preventDefault();

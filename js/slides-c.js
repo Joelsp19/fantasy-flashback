@@ -48,13 +48,18 @@ const PICKUP = { id: '6.3', when: (F) => !!best(F), bind(S, F) {
 // ------------------------------------------------------------------ every pickup, ranked
 const HIT = 30, MISS = 10;
 const RANKED = { id: '6.4', when: (F) => F.pickups.length >= 3 && !!best(F), bind(S, F) {
-  const P = F.pickups; const all = S.all(/^Pick \d+$/); const show = P.filter((p, i) => p.starts > 0 || i < 4).slice(0, all.length); const top = Math.max(P[0].pts, 1);
-  S.text('Label', `YOUR ${P.length} PICKUPS, BY POINTS THEY STARTED FOR YOU`);
+  const P = F.pickups; const all = S.all(/^Pick \d+$/);
+  if (all.length === 9) { // the design has nine rows; a top ten needs one more, and all of them a little closer together
+    const ten = shift(clone(all[8]), 0.36); ten.n = 'Pick 10'; const host = S.parent(all[8]); host.k.splice(host.k.indexOf(all[8]) + 1, 0, ten); all.push(ten);
+    all.forEach((r, i) => { r.b = [r.b[0], 130 + 52 * i, r.b[2], 50]; for (const c of r.k) c.b = [c.b[0], c.b[1] - 2, c.b[2], c.b[3]]; });
+  }
+  const show = P.slice(0, all.length); S.text('Title', `Your top ${show.length} pickups`, { max: 346 }); const top = Math.max(P[0].pts, 1);
+  S.text('Label', 'BY POINTS THEY SCORED IN YOUR LINEUP');
   all.forEach((row, i) => {
     const p = show[i]; if (!p) { S.drop(row); return; } const kind = p.pts >= HIT ? 'HIT' : p.pts < MISS ? 'MISS' : 'MEH'; const ink = kind === 'MISS' ? '$paper' : '$ink'; row.f = [{ HIT: '$highlight', MEH: '$paper', MISS: '$ink' }[kind]];
     S.in(row, (R) => {
       const col = (name, c) => R.all(name).forEach((n) => { for (const g of n.T.g) g[3] = c; });
-      R.text('Rank', i + 1); col('Rank', kind === 'MISS' ? '$accent' : '$ink'); R.photo(/^Photo/, p.pid);
+      R.text('Rank', i + 1, { max: 26 }); col('Rank', kind === 'MISS' ? '$accent' : '$ink'); R.photo(/^Photo/, p.pid);
       R.text('Name', F.pn(p.pid), { max: 124 }); R.text('Added', `WEEK ${p.week}`); R.text('Points', f1(p.pts)); for (const n of ['Name', 'Added', 'Points']) col(n, ink);
       const bar = R.one('Bar'); if (bar) { barWidth(bar, Math.max(3, (66 * p.pts) / top)); bar.f = [kind === 'MEH' ? '$primary' : '$accent']; follow(R.one('Added'), bar, 6); }
       R.in('Stamp', (T) => { T.text('Text', kind); T.one('Box').f = [{ HIT: '$accent', MEH: '$ink', MISS: '$paper' }[kind]]; for (const n of T.all('Text')) for (const g of n.T.g) g[3] = kind === 'MISS' ? '$ink' : '$paper'; });
@@ -90,24 +95,31 @@ const HEAD = { id: '6.5', when: (F) => blind(F).length >= 2, bind(S, F) {
 } };
 
 // ------------------------------------------------------------------ the draft
-const draft = (F) => (F.L.draftValues || []).filter((p) => p.rid === F.rid).sort((a, b) => a.pick - b.pick);
-const from = (p) => (p.cost != null ? `$${p.cost}` : `#${p.pick}`);
+export const draft = (F) => (F.L.draftValues || []).filter((p) => p.rid === F.rid).sort((a, b) => a.pick - b.pick);
+const spot = (p, F) => (p.cost != null ? `$${p.cost}` : `${p.round}.${String(((p.pick - 1) % F.M.n) + 1).padStart(2, '0')}`);
+const ROOM = 20; // how many picks the draft slide can hold; seven rows is its normal size, more rows get smaller cards
+const grid = (n) => { const rows = Math.max(7, Math.ceil(n / 2)), gap = Math.min(74, 526 / rows); return { gap, size: gap / 74 }; };
+const cardAt = (i, n) => { const { gap, size } = grid(n); return [i % 2 ? 184 - 84 * (1 - size) : 6 + 84 * (1 - size), 116 + gap * (i >> 1) + 33 * size - 100]; }; // corner of its 200 px box
+const shown = (F, n = ROOM) => { const all = draft(F); return all.length > n ? [...all].sort((a, b) => Math.abs(b.value) - Math.abs(a.value)).slice(0, n).sort((a, b) => a.pick - b.pick) : all; }; // the boldest ones
+/** The middle of one player's photo on the draft slide, so it can fly on to the next one. */
+export const cardSpot = (F, pid) => { const all = shown(F), i = all.findIndex((p) => p.pid === pid); if (i < 0) return null; const [x, y] = cardAt(i, all.length); return [x + 100 - 51 * grid(all.length).size, y + 100]; };
 const verdict = (p) => (p.value >= 20 ? 'boom' : p.value <= -20 ? 'bust' : 'fair');
-const SHOW_AT = (i) => 0.11 * i, TELL_AT = [4.75, 4.99, 5.23, 5.47, 5.71, 5.95, 6.19, 6.68, 6.92, 7.16, 7.4, 7.64, 7.88, 8.12];
+const SHOW_AT = (i) => 0.11 * i, TELL_AT = [4.75, 4.99, 5.23, 5.47, 5.71, 5.95, 6.19, 6.68, 6.92, 7.16, 7.4, 7.64, 7.88, 8.12]; const tellAt = (i, n) => (n <= 14 ? TELL_AT[i] : 4.75 + (3.37 * i) / (n - 1));
 const DRAFT = { id: '7.1', when: (F) => draft(F).length >= 5, bind(S, F) {
   const all = draft(F); const cards = S.all(/^Pick \d+ · .* · /); if (!cards.length) return; const host = S.parent(cards[0]);
   const tpl = { bust: [cards.findIndex((c) => /· bust$/.test(c.n))], boom: [cards.findIndex((c) => /· boom$/.test(c.n))], fair: [cards.findIndex((c) => /· as expected$/.test(c.n))] };
-  let show = all; if (all.length > cards.length) show = [...all].sort((a, b) => Math.abs(b.value) - Math.abs(a.value)).slice(0, cards.length).sort((a, b) => a.pick - b.pick); // the boldest ones
+  const show = shown(F), n = show.length, { size } = grid(n);
   const made = show.map((p, i) => {
-    const k = verdict(p); const j = tpl[k][0]; const c = clone(cards[j]); c.n = `Pick ${p.pick} · ${k}`; c.b = [i % 2 ? 184 : 6, 49 + 74 * (i >> 1), 200, 200];
-    const dA = SHOW_AT(i) - SHOW_AT(j), dV = TELL_AT[i] - TELL_AT[j]; // arriving and being judged are two separate moments
+    const k = verdict(p); const j = tpl[k][0]; const c = clone(cards[j]); c.n = `Pick ${p.pick} · ${k}`; c.b = [...cardAt(i, n), 200, 200];
+    const dA = SHOW_AT(i) - SHOW_AT(j), dV = tellAt(i, n) - TELL_AT[j]; // arriving and being judged are two separate moments
     const go = (n) => { for (const t in n.a || {}) n.a[t] = n.a[t].map(([at, v, e]) => [at > 4 ? at + dV : at > 0 ? at + dA : 0, v, e]); (n.k || []).forEach(go); }; go(c);
-    S.in(c, (C) => { C.photo(/^Photo/, p.pid); C.text('Name', F.pn(p.pid), { max: 98 }); C.all(/^Pick → /).forEach((n) => C.text(n, /finish/.test(n.n) && !/\?$/.test(n.T.s) ? `${from(p)} → ${ord(p.ptsRank)}` : `${from(p)} → ?`, { max: 98 })); }); return c;
+    if (size < 1) { c.a = { ...c.a }; for (const t of ['SCALE_X', 'SCALE_Y']) c.a[t] = (c.a[t] || [[0, 1, 0]]).map(([at, v, e]) => [at, v * size, e]); }
+    S.in(c, (C) => { C.photo(/^Photo/, p.pid); C.text('Name', F.pn(p.pid), { max: 98 }); C.all(/^Pick → /).forEach((n) => C.text(n, /\?$/.test(n.T.s) ? 'Finished ?' : `Finished ${ord(p.ptsRank)}`, { max: 98 })); C.all('Draft position').forEach((q) => { const t = q.k[0]; C.text(t, spot(p, F), { max: 60 }); q.b = [q.b[0], q.b[1], Math.max(30, t.b[2] + 14), q.b[3]]; t.b[0] = (q.b[2] - t.b[2]) / 2; }); }); return c;
   });
   const at = host.k.indexOf(cards[0]); host.k = host.k.filter((x) => !cards.includes(x)); host.k.splice(at, 0, ...made);
   const boom = all.filter((p) => verdict(p) === 'boom'), bust = all.filter((p) => verdict(p) === 'bust'); const fair = all.length - boom.length - bust.length;
   const lastBust = Math.max(0, ...bust.map((p) => p.round)), firstBoom = Math.min(99, ...boom.map((p) => p.round));
-  S.text('Sub', `YOUR ${all.length} DRAFT PICKS: ${all[0].cost != null ? 'WHAT YOU PAID' : 'WHERE YOU TOOK THEM'} → WHERE THEY FINISHED`);
+  S.text('Sub', all[0].cost != null ? 'WHAT YOU PAID FOR THEM, AND WHERE THEY FINISHED' : 'WHERE YOU DRAFTED THEM, AND WHERE THEY FINISHED');
   S.text('Statement', boom.length >= 2 && bust.length >= 2 && lastBust < firstBoom && all[0].cost == null ? `Every bust went in the first ${lastBust} rounds.\nEvery boom came after.` : boom.length > bust.length + 2 ? 'Your league should have\npaid attention.' : bust.length > boom.length + 2 ? 'The draft guide would like\na word with you.' : bust.length || boom.length ? `Best pick: ${F.pn(maxBy(all, (p) => p.value).pid)}.\nWorst: ${F.pn(maxBy(all, (p) => -p.value).pid)}.` : 'Nobody soared.\nNobody crashed.', { max: 322 });
   S.text('Count', `${pl(boom.length, 'BOOM')} · ${pl(bust.length, 'BUST')} · ${fair} AS EXPECTED`);
   S.text('Footnote', `Finish = season points rank among all ${F.L.draftValues.length} drafted players.\nBoom or bust = 20+ spots off the ${all[0].cost != null ? 'price' : 'pick'}.`);
@@ -161,7 +173,7 @@ const FLING = { id: '8.3', when: (F) => !!fling(F), bind(S, F) {
 
 // ------------------------------------------------------------------ the prisoner
 const PRISONER = { id: '8.4', when: (F) => (F.A.prisoner?.benched.length || 0) >= 4, bind(S, F) {
-  const p = F.A.prisoner; const n = p.benched.length; face(S, p.pid, F); S.text('Name', F.two(p.pid), { max: 342 }); S.text('Stat', `BENCHED IN ${n} OF ${p.rostered.length} GAMES`);
+  const p = F.A.prisoner; const n = p.benched.length; face(S, p.pid, F); S.text('Name', F.two(p.pid), { max: 342 }); S.text('Stat', n === p.rostered.length ? `BENCHED ALL ${n} WEEKS` : `BENCHED ${n} OF ${p.rostered.length} WEEKS`);
   const box = S.one('Tally');
   if (box) { // five-bar gates: four strokes, then one across
     const up1 = box.k.find((k) => k.n === 'Mark 1'), across = box.k.find((k) => k.n === 'Mark 5'); const gates = Math.ceil(n / 5); const width = 112; const s = Math.min(1, 340 / (gates * width)); const total = (gates - (n % 5 ? 1 - ((n % 5) * 20) / width : 0)) * width * s; const x0 = 110 - total / 2;

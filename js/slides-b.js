@@ -126,7 +126,9 @@ const ODDS = { id: '5.4', when: (F) => !!F.turn && F.reg.length >= 5, bind(S, F)
   const alive = ws.filter((w, i) => w > 0 && V[i] >= Math.min(20, peak * 0.6)).length; let lock = N; for (let i = ws.length - 1; i >= 0 && V[i] >= 90; i--) lock = ws[i];
   S.text('Title', made ? (Math.min(...V.slice(1)) > 60 ? 'Never in doubt' : 'The long climb') : out ? (peak > 45 ? 'The long goodbye' : 'It was the hope') : 'Still in play');
   S.in('Joke', (J) => J.text('Text', made ? (lock < N ? `Locked in by week ${Math.max(1, lock)}.` : 'It took until the last week.') : out ? (alive ? `The dream lasted ${word(alive).toLowerCase()} week${alive === 1 ? '' : 's'}.` : 'Over before it started.') : `Right now: ${pct(fin)}.`));
-  sunny(S.one('Sun and moon'), !down);
+  if (!down && S.one('Moon')) { // it got better: the moon moves off and the sun comes out
+    const on = (n, a) => { if (n) n.a = { ...n.a, ...a }; }; on(S.one('Moon'), { TRANSLATION_X: [[0, 0, 0], [1.6, 0, 0], [6.2, 290, 3]] }); on(S.one('Sun rays'), { OPACITY: [[0, 0, 0], [3.2, 0, 0], [5.6, 1, 3]] }); on(S.one('Sun disc'), { OPACITY: [[0, 1, 0]] }); on(S.one('Stars'), { OPACITY: [[0, 1, 0], [3, 1, 0], [6.2, 0.1, 3]] });
+  }
   const sc = S.all('Scale'); [top, top / 2, 0].forEach((v, i) => sc[i] && S.text(sc[i], `${v}%`, { max: 34 }));
   const C = S.one('Chart'); if (!C) return;
   const marks = [...new Set([Math.max(1, Math.round(N * 0.14)), t.w, Math.round(N * 0.72), N])].sort((a, b) => a - b).filter((w, i, a) => w === t.w || (Math.abs(w - t.w) >= 2 && (w === N || (N - w >= 2 && (!i || w - a[i - 1] >= 2)))));

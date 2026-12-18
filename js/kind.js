@@ -23,7 +23,4 @@ export function leagueKind(M) {
 
 /** Slides that need a certain kind of league. Anything not listed works everywhere. */
 const opponents = (k) => k.h2h, offense = (k) => k.usual, lineups = (k) => k.lineups;
-export const NEEDS = {
-  5.1: opponents, 5.3: opponents, 5.4: opponents, 5.6: (k) => k.proj !== false, 6.2: lineups, 6.5: lineups, 8.4: lineups, 8.5: opponents, 8.6: offense, 9.1: offense,
-  10.1: opponents, 10.3: offense, 11.1: opponents, 11.2: opponents, 11.3: opponents, 11.4: (k) => k.h2h && k.lineups, 11.5: opponents, 11.6: opponents, 12.1: offense, 12.2: offense, 13.2: opponents,
-};
+export const NEEDS = { 5.4: opponents, 8.4: lineups, 9.1: offense, sources: offense, 11.1: opponents, 11.2: opponents, 11.3: opponents, 12.1: offense, 12.2: offense, board: opponents };

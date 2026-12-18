@@ -23,6 +23,10 @@ a { color: inherit; }
 .close { position: absolute; right: 5px; top: 19px; width: 44px; height: 44px; padding: 14px; background: none; border: 0; pointer-events: auto; cursor: pointer; opacity: .85; }
 .close svg { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
 .send { position: absolute; right: 43px; top: 19px; width: 40px; height: 44px; padding: 13px 11px; background: none; border: 0; pointer-events: auto; cursor: pointer; opacity: .85; }
+.sound { position: absolute; right: 81px; top: 19px; width: 40px; height: 44px; padding: 13px 11px; background: none; border: 0; pointer-events: auto; cursor: pointer; opacity: .85; }
+.sound svg { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.sound .cross, .sound.off .waves { display: none; }
+.sound.off .cross { display: inline; }
 .send svg { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .foot { position: absolute; left: 0; right: 0; top: 785px; display: grid; justify-items: center; }
 .dots { display: flex; gap: 5px; height: 6px; margin-bottom: 8px; }
@@ -31,6 +35,8 @@ a { color: inherit; }
 .next { position: relative; height: 31px; padding: 0 16px; border: 0; border-radius: 16px; background: currentColor; font-size: 12.2px; pointer-events: auto; cursor: pointer; white-space: nowrap; box-shadow: 0 3px 8px rgba(23,43,38,.28); background: var(--paper); color: var(--ink); transition: background-color .3s, color .3s; }
 .next::after { content: ""; position: absolute; inset: -8px -14px; } /* a bigger target than it looks */
 .chrome[data-theme="dark"] .next { background: var(--ink); color: var(--paper); }
+.chrome[data-theme="mixed"] .next { background: var(--ink); color: var(--paper); } /* dark at the top, light at the bottom */
+.chrome[data-theme="mixed"] .dots, .chrome[data-theme="split"] .chapter, .chrome[data-theme="split"] .progress i:nth-child(-n+6) { color: var(--ink); } /* split: light on the left, dark on the right */
 .next[hidden], .chrome.shares .dots { display: none; }
 .pair { display: flex; gap: 10px; }
 .watch { display: grid; place-items: center; text-decoration: none; }
@@ -83,6 +89,9 @@ details.box form { margin-top: 14px; color: var(--ink); }
 details.box .oops { color: var(--highlight); }
 .fine { margin: 16px 0 0; text-align: center; font-size: 12.5px; line-height: 1.4; opacity: .85; }
 details .fine { color: var(--paper); }
+.credits { margin-top: 14px; text-align: center; color: var(--paper); }
+.credits summary { display: inline-block; padding: 8px; cursor: pointer; font-size: 12.5px; opacity: .85; }
+.credits .fine { margin-top: 4px; }
 .list { display: grid; gap: 8px; margin-top: 12px; }
 .team { display: flex; align-items: center; gap: 12px; padding: 10px 12px; background: var(--paper); color: var(--ink); border: 3px solid var(--ink); text-decoration: none; min-width: 0; }
 .team img, .team .ph { flex: none; width: 48px; height: 48px; border-radius: 50%; object-fit: cover; background: var(--primary); color: var(--paper); display: grid; place-items: center; font: 24px Shrikhand, serif; }

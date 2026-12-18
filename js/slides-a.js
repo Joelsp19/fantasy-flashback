@@ -119,7 +119,7 @@ const SEASON = { id: '3.1', bind(S, F) {
   }
   const mark = F.chop ? String(F.chop.weeks) : F.solo ? f0(T.PFall) : rec(R); const wide = mark.length + ord(T.place).length > 7; S.text('Record', mark, { max: wide ? 126 : 150 }); follow(S.one('Record label'), S.one('Record'), 10); if (F.solo) S.text('Record label', F.chop ? `WEEK${F.chop.weeks === 1 ? '' : 'S'}\nSURVIVED` : 'TOTAL\nPOINTS'); else if (!F.regDone) S.text('Record label', 'RECORD\nSO FAR');
   S.text('Place', ord(T.place), { max: wide ? 80 : 90 }); S.text('Place label', `OF ${M.n}`);
-  const rl = S.one('Record label'), p = S.one('Place'), q = S.one('Place label'); if (p && q) { p.b[0] = Math.max(370 - p.b[2] - 8 - q.b[2], rl.b[0] + rl.b[2] + 12); follow(q, p, 8); }
+  const rl = S.one('Record label'), p = S.one('Place'), q = S.one('Place label'); if (p && q) { p.b[0] = Math.max(370 - p.b[2] - 8 - q.b[2], rl.b[0] + rl.b[2] + 12); follow(q, p, 8); const over = q.b[0] + q.b[2] - 384; if (over > 0) { S.text(p, ord(T.place), { max: p.b[2] - over }); follow(q, p, 8); } }
   const g = Math.round(F.gap); S.text('Gap', g === 0 ? '±0' : signed(F.gap, f0), { max: 150 }); follow(S.one('Gap label'), S.one('Gap'), 16);
   S.text('Gap label', g === 0 ? 'POINTS A WEEK\nFROM THE\nLEAGUE AVERAGE' : `POINT${Math.abs(g) === 1 ? '' : 'S'} A WEEK\n${g < 0 ? 'BEHIND' : 'AHEAD OF'} THE\nLEAGUE AVERAGE`);
 } };

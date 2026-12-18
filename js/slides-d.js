@@ -40,11 +40,11 @@ const UNFAIR = { id: '10.1', when: (F) => !!F.L.highestLoss && !!F.L.lowestWin &
   S.text('Joke', `${g[1].pts < g[0].pts / 2 ? 'Less than half the points.' : `${f0(g[0].pts - g[1].pts)} fewer points.`}\nAll of the glory.`);
 } };
 
-// ------------------------------------------------------------------ the most-traveled player
+// ------------------------------------------------------------------ the most passed around player
 const NOMAD = { id: '10.2', when: (F) => (F.L.nomad?.path.length || 0) >= 2, bind(S, F) {
   const n = F.L.nomad; face(S, n.pid, F); S.text('Name', F.two(n.pid), { max: 342 });
   S.all(/^Stop \d$/).forEach((s, i) => { const r = n.path[i]; if (r == null) { S.drop(s); return; } S.in(s, (C) => C.text('Team', `${i + 1}. ${F.tn(r)}`, { max: 150 })); });
-  S.text('Joke', `${n.teams} teams. 0 commitment.`);
+  S.text('Label', 'MOST PASSED AROUND PLAYER', { max: 342 }); S.text('Prompt', 'Most passed\naround player', { max: 342 }); S.text('Joke', `${n.teams} teams. 0 commitment.`);
 } };
 
 // ------------------------------------------------------------------ league insights

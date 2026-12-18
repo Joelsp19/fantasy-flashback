@@ -313,9 +313,9 @@ export function playerAwards(M, T) {
   const redFlag = agg.map(a => ({ ...a, bad: a.startList.filter(p => p < 6).length })).filter(a => !['K', 'DEF'].includes(M.pos(a.pid)) && a.bad >= 3);
   A.redFlag = maxBy(redFlag, a => a.bad);
   A.benchWarmer = maxBy(agg.filter(a => a.started.length === 0 && a.rostered.length >= 3), a => a.rostered.length);
-  // only games they played: sitting out a bye or an injury isn't being kept on the bench
-  A.prisoner = maxBy(agg.map(a => { const g = new Set(a.allList.filter(x => x.played).map(x => x.w)); return { ...a, benched: a.benched.filter(w => g.has(w) && M.tw[rid][w].bench.includes(a.pid)), rostered: a.rostered.filter(w => g.has(w)) }; })
-    .filter(a => a.pid !== A.benchWarmer?.pid && a.benched.length >= 4 && a.benched.length / a.rostered.length >= 0.7), a => a.benched.length);
+  // whoever spent the most weeks on the bench, byes and injuries included; they must have played a few of those games, or there was nothing to regret
+  A.prisoner = maxBy(agg.map(a => { const g = new Set(a.allList.filter(x => x.played).map(x => x.w)); const benched = a.benched.filter(w => M.tw[rid][w].bench.includes(a.pid)); return { ...a, benched, missed: benched.filter(w => g.has(w)) }; })
+    .filter(a => a.benched.length >= 4 && a.missed.length >= 3 && a.benched.length / a.rostered.length >= 0.5), a => a.benched.length + a.missed.length / 100);
   const inj = Object.entries(T.injByPlayer).sort((a, b) => b[1] - a[1])[0];
   A.hospital = inj ? { pid: inj[0], weeks: inj[1] } : null;
   A.insurance = maxBy(agg.filter(a => M.pos(a.pid) === 'RB' && a.started.length <= 1 && a.rostered.length >= 4 && (T.ppg[a.pid] || 0) < 6), a => a.rostered.length);
@@ -359,8 +359,8 @@ export function playerAwards(M, T) {
   A.diamond = maxBy(agg.filter(a => { const d = M.draftByPid[a.pid]; return (!d || d.round >= 10) && a.startedPts > 40; }), a => a.startedPts);
   for (const k of Object.keys(A)) if (!A[k] || !ok(A[k])) delete A[k];
   // Spread the love: a player can win at most two awards (MVP aside). Lower-priority duplicates are dropped.
-  const order = ['backpack', 'rideOrDie', 'workhorse', 'toxicEx', 'publicEnemy', 'kryptonite', 'hospital', 'clutchGene', 'reliable', 'heartbreaker',
-    'lateBloomer', 'silentAssassin', 'diamond', 'situationship', 'redFlag', 'benchWarmer', 'prisoner', 'unappreciated', 'oneHit', 'insurance',
+  const order = ['prisoner', 'backpack', 'rideOrDie', 'workhorse', 'toxicEx', 'publicEnemy', 'kryptonite', 'hospital', 'clutchGene', 'reliable', 'heartbreaker',
+    'lateBloomer', 'silentAssassin', 'diamond', 'situationship', 'redFlag', 'benchWarmer', 'unappreciated', 'oneHit', 'insurance',
     'rollerCoaster', 'catfish', 'tease'];
   const wins = {};
   for (const k of order) {
