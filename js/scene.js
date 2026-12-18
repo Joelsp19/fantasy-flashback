@@ -86,8 +86,34 @@ const px = (v) => `${Math.round(v * 100) / 100}px`;
 
 function shadowCss(e, filter) { return filter ? `drop-shadow(${px(e[3])} ${px(e[4])} ${px(e[5] / 2)} ${rgba(e[1], e[2])})` : `${px(e[3])} ${px(e[4])} ${px(e[5])} ${rgba(e[1], e[2])}`; }
 
+// Screens are rarely exactly 390 by 844. Whatever touches an edge of the slide runs on past it, as far as the player
+// asks for with --bx (sides) and --by (top and bottom), so backgrounds fill the whole screen. `at`: where the parent is.
+const MORE = 100;
+function edges(n, at, w, h) {
+  if (!at || !n.b || n.t === 'TEXT') return null; const K = n.a || {}; const ends = (k) => (K[k] ? [K[k][0][1], K[k][K[k].length - 1][1]] : [0, 0]); const X = ends('TRANSLATION_X').map((v) => at[0] + n.b[0] + v), Y = ends('TRANSLATION_Y').map((v) => at[1] + n.b[1] + v);
+  const e = { L: X.some((x) => x <= 0.5 && x + w > 1), R: X.some((x) => x + w >= W - 0.5 && x < W - 1), T: Y.some((y) => y <= 0.5 && y + h > 1), B: Y.some((y) => y + h >= H - 0.5 && y < H - 1),
+    l: X.some((x) => Math.abs(x) < 1), r: X.some((x) => Math.abs(x + w - W) < 1), t: Y.some((y) => Math.abs(y) < 1), b: Y.some((y) => Math.abs(y + h - H) < 1) }; /* small letters: it ends right there */ return e.L || e.R || e.T || e.B ? e : null;
+}
+function runOn(st, e, c, solid) { // the same colour, past the edges it touches
+  const out = []; for (const x of [e.L && -1, 0, e.R && 1]) for (const y of [e.T && -1, 0, e.B && 1]) if (x !== false && y !== false && (x || y) && (solid || !x || !y)) out.push(`calc(${x} * var(--bx, 0px)) calc(${y} * var(--by, 0px)) 0 0 ${c}`); st.boxShadow = out.join(',');
+}
+const openClip = (e) => `inset(${['T', 'R', 'B', 'L'].map((k) => (e[k] ? `calc(-1 * var(--b${k === 'T' || k === 'B' ? 'y' : 'x'}, 0px))` : '0px')).join(' ')})`;
+function corners(d) { // the points of a shape with straight sides only
+  if (/[^MLHVZ\d\s.,e-]/.test(d) || (d.match(/M/g) || []).length !== 1) return null; const out = []; let x = 0, y = 0;
+  for (const [, c, v] of d.matchAll(/([MLHVZ])([^MLHVZ]*)/g)) { const q = (v.match(/-?\d*\.?\d+(?:e-?\d+)?/g) || []).map(Number); if (c === 'H') for (const a of q) out.push([x = a, y]); else if (c === 'V') for (const a of q) out.push([x, y = a]); else for (let i = 0; i + 1 < q.length; i += 2) out.push([x = q[i], y = q[i + 1]]); }
+  return out.length > 2 ? out : null;
+}
+function widen(d, e, w, h) { // a shape that ends exactly at an edge carries on straight past it
+  let pts = corners(d); if (!pts) return d;
+  for (const [axis, size, low, high] of [[0, w, e.l, e.r], [1, h, e.t, e.b]]) {
+    const side = (p) => (low && Math.abs(p[axis]) < 0.6 ? -1 : high && Math.abs(p[axis] - size) < 0.6 ? 1 : 0); const out = [];
+    pts.forEach((p, i) => { const s = side(p); if (!s) { out.push(p); return; } const far = [...p]; far[axis] += s * MORE; const before = side(pts[(i + pts.length - 1) % pts.length]) === s, after = side(pts[(i + 1) % pts.length]) === s; if (!before) out.push(p); out.push(far); if (!after) out.push(p); }); pts = out;
+  }
+  return `M${pts.map((p) => p.join(' ')).join('L')}Z`;
+}
+
 /** Draw one layer (and its children). `anims` collects every animated layer. */
-export function draw(n, anims, parentGroup = null) {
+export function draw(n, anims, parentGroup = null, at = null) {
   const el = document.createElement('div'); el.className = 'n'; const st = el.style;
   let m = matOf(n); if (parentGroup) m = mul(inv(parentGroup), m);
   const [w, h] = n.b ? [n.b[2], n.b[3]] : [n.x[6], n.x[7]];
@@ -97,14 +123,18 @@ export function draw(n, anims, parentGroup = null) {
   st.transform = base; if (n.o != null) st.opacity = n.o;
   if (n.act) { el.dataset.action = n.act; st.cursor = 'pointer'; st.pointerEvents = 'auto'; }
   const isText = n.t === 'TEXT'; const isPath = n.p || n.sp || n.tp; const round = n.t === 'ELLIPSE' && !n.p;
-  const fills = (n.f || []);
+  const fills = (n.f || []); const edge = edges(n, at, w, h); const here = !at || !n.b ? null : n.t === 'GROUP' ? at : [at[0] + n.b[0], at[1] + n.b[1]];
 
   if (isText) drawText(n, el, w);
   else if (isPath) {
     const svg = svgEl('svg', { width: Math.max(1, w), height: Math.max(1, h), viewBox: `0 0 ${Math.max(1, w)} ${Math.max(1, h)}` }); svg.style.cssText = 'position:absolute;left:0;top:0;overflow:visible';
     if (n.tp) { const p = svgEl('path', { d: n.tp, fill: 'none', stroke: paint(n.s[0]), 'stroke-width': n.s[1], 'stroke-linecap': n.s[4] === 'ROUND' ? 'round' : 'butt', 'stroke-linejoin': 'round', pathLength: 1 }); svg.append(p); el._trim = p; }
     else {
-      for (const f of fills) { const c = paint(f); if (c) for (const d of n.p || []) svg.append(svgEl('path', { d: d.replace('!', ''), fill: c, 'fill-rule': d[0] === '!' ? 'evenodd' : 'nonzero' })); }
+      for (const f of fills) { const c = paint(f); if (c) for (const d of n.p || []) svg.append(svgEl('path', { d: edge && d[0] !== '!' ? widen(d, edge, w, h) : d.replace('!', ''), fill: c, 'fill-rule': d[0] === '!' ? 'evenodd' : 'nonzero' })); }
+      if (edge?.l && edge.r && n.p) for (const p of [...svg.children]) if (/[CQ]/.test(p.getAttribute('d'))) { // a wave rolls on, mirrored, and what it stands on goes down further
+        for (const at of [1, 2 * w - 1]) { const q = p.cloneNode(); q.setAttribute('transform', `matrix(-1 0 0 1 ${at} 0)`); svg.append(q); }
+        if (edge.B) svg.append(svgEl('rect', { x: -MORE, y: h - 1, width: w + 2 * MORE, height: MORE, fill: p.getAttribute('fill') }));
+      }
       if (n.s) for (const d of n.sp || []) svg.append(svgEl('path', { d, fill: paint(n.s[0]) }));
     }
     el.append(svg);
@@ -115,11 +145,11 @@ export function draw(n, anims, parentGroup = null) {
       if (f && typeof f === 'object' && !Array.isArray(f)) {
         if (f.g) { const deg = Math.atan2(f.x[1][0], f.x[0][0]) * 180 / Math.PI + 90; st.backgroundImage = `linear-gradient(${Math.round(180 - deg + 90)}deg, ${f.s.map(([p, c, a]) => `${rgba(c, a)} ${p * 100}%`).join(',')})`; }
         else if (f.url) { st.backgroundImage = `url("${f.url}")`; st.backgroundSize = f.size || 'cover'; st.backgroundPosition = f.pos || 'center'; st.backgroundRepeat = 'no-repeat'; }
-      } else st.backgroundColor = paint(f);
+      } else { st.backgroundColor = paint(f); if (edge && !r) runOn(st, edge, paint(f), typeof f === 'string'); }
     }
     if (n.letter) { const s = document.createElement('span'); s.textContent = n.letter; s.style.cssText = `position:absolute;inset:0;display:grid;place-items:center;font:${px(w * 0.5)} Shrikhand,serif;color:${PALETTE.paper}`; el.append(s); }
   }
-  if (n.c) st.overflow = 'hidden';
+  if (n.c) { if (edge && !n.r) st.clipPath = openClip(edge); else st.overflow = 'hidden'; }
 
   let host = el; const grp = n.t === 'GROUP' ? matOf(n) : null;
   for (const c of n.k || []) {
@@ -131,12 +161,13 @@ export function draw(n, anims, parentGroup = null) {
       const fade = (c.f || []).find((f) => f?.g); if (fade) { const [x, y] = fade.x[0]; const v = `linear-gradient(${Math.round((Math.atan2(x, -y) * 180) / Math.PI)}deg, ${fade.s.map(([p, , a]) => `rgba(0,0,0,${a}) ${p * 100}%`).join(',')})`; box.style.webkitMask = v; box.style.mask = v; } // fades out
       const un = document.createElement('div'); un.className = 'n'; un.style.transform = `translate(${px(-cm[4])},${px(-cm[5])})`; box.append(un); el.append(box); host = un; continue;
     }
-    host.append(draw(c, anims, grp));
+    host.append(draw(c, anims, grp, here));
   }
   if (n.s && !isPath && !isText) {
     const [c, wt, al, dash] = n.s; const b = document.createElement('div'); const widths = Array.isArray(wt) ? wt : [wt, wt, wt, wt]; const out = al === 'O' ? widths[0] : al === 'C' ? widths[0] / 2 : 0;
     const rad = round ? '50%' : Array.isArray(n.r) ? n.r.map((v) => px(v + out)).join(' ') : px((n.r || 0) + (n.r ? out : 0));
     b.style.cssText = `position:absolute;inset:${px(-out)};box-sizing:border-box;border-style:${dash ? 'dashed' : 'solid'};border-color:${paint(c)};border-width:${widths.map(px).join(' ')};border-radius:${rad};pointer-events:none`;
+    if (edge && !n.r && !widths[1] && !widths[3]) { if (edge.L) b.style.left = 'calc(-1 * var(--bx, 0px))'; if (edge.R) b.style.right = 'calc(-1 * var(--bx, 0px))'; }
     el.append(b);
   }
   if (n.e) {
@@ -210,7 +241,7 @@ export function freeze(n) {
 
 /** Build a playable scene. `root` is a 390×844 layer tree. */
 export class Scene {
-  constructor(root, dur) { this.anims = []; this.el = draw({ ...root, b: [0, 0, W, H], x: undefined, c: 1 }, this.anims); this.el.classList.add('scene'); this.dur = dur || 0; this.t = 0; this.seek(0); }
+  constructor(root, dur) { this.anims = []; this.el = draw({ ...root, b: [0, 0, W, H], x: undefined, c: 1 }, this.anims, null, [0, 0]); this.el.classList.add('scene'); this.dur = dur || 0; this.t = 0; this.seek(0); }
   seek(t) { this.t = t; for (const a of this.anims) a.set(t); }
   play(from = 0, done) {
     this.stop(); let last = null; this.seek(from); this.playing = true;

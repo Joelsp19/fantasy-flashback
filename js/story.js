@@ -31,13 +31,24 @@ export class Story {
     this.bind(); this.fit(); const g = clamp(start.g, 0, this.groups.length - 1); this.go(g, clamp(start.d, 0, this.groups[g].length - 1));
   }
 
-  fit() { // keep the 390 x 844 picture whole on any screen
-    const w = this.el.story.clientWidth, h = this.el.story.clientHeight; if (!w || !h) return; const s = Math.min(w / W, h / H); Object.assign(this.el.frame.style, { transform: `translate(${(w - W * s) / 2}px,${(h - H * s) / 2}px) scale(${s})` });
+  fit() { // keep the 390 x 844 picture whole on any screen, clear of the clock and the home bar
+    const { story, frame } = this.el; const w = story.clientWidth, h = story.clientHeight; if (!w || !h) return; const css = getComputedStyle(story); const safe = (k) => parseFloat(css.getPropertyValue(k)) || 0;
+    const top = safe('--safe-top'), low = Math.max(0, safe('--safe-bottom') - 20); const room = h - top - low; const s = Math.min(w / W, room / H), x = (w - W * s) / 2, y = top + (room - H * s) / 2;
+    // on a phone the backgrounds run on to the edges of the screen; a wide screen shows the slide as a card
+    const phone = x / s <= 95 && !matchMedia('(min-width: 700px) and (hover: hover)').matches; const past = (v) => (phone ? `${Math.ceil(Math.min(100, Math.max(0, v) / s + 1))}px` : '0px');
+    frame.style.transform = `translate(${x}px,${y}px) scale(${s})`; frame.style.setProperty('--bx', past(x)); frame.style.setProperty('--by', past(Math.max(y, h - y - H * s)));
+  }
+
+  async awake() { // the screen doesn't dim in the middle of the story
+    try { const lock = await navigator.wakeLock?.request('screen'); if (this.gone) lock?.release(); else this.lock = lock; } catch { /* low battery, or not allowed */ }
+  }
+  full() { // Android can hide the browser's bars, after a tap; once they come back, they stay
+    if (this.asked || !/Android/.test(navigator.userAgent)) return; this.asked = true; if (!document.fullscreenElement) document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })?.catch(() => {});
   }
 
   bind() {
     const { story, next, up, down } = this.el; this.offs = []; const on = (t, e, f, o) => { t.addEventListener(e, f, o); this.offs.push(() => t.removeEventListener(e, f, o)); };
-    on(window, 'resize', () => this.fit()); this.root.querySelector('.send').onclick = () => this.share(); this.root.querySelector('.close').onclick = () => this.onClose?.(); const snd = this.root.querySelector('.sound'); const show = (v) => { snd.classList.toggle('off', !v); snd.setAttribute('aria-label', v ? 'Turn music off' : 'Turn music on'); }; show(soundOn()); snd.onclick = () => { const v = switchSound(); show(v); track(v ? 'sound-on' : 'sound-off'); }; up.onclick = () => this.step(-1); down.onclick = () => this.step(1); next.onclick = () => (this.key === '12.2' ? this.share() : this.step(1));
+    on(window, 'resize', () => this.fit()); this.awake(); on(document, 'visibilitychange', () => { if (!document.hidden) this.awake(); }); this.root.querySelector('.send').onclick = () => this.share(); this.root.querySelector('.close').onclick = () => this.onClose?.(); const snd = this.root.querySelector('.sound'); const show = (v) => { snd.classList.toggle('off', !v); snd.setAttribute('aria-label', v ? 'Turn music off' : 'Turn music on'); }; show(soundOn()); snd.onclick = () => { const v = switchSound(); show(v); track(v ? 'sound-on' : 'sound-off'); }; up.onclick = () => this.step(-1); down.onclick = () => this.step(1); next.onclick = () => (this.key === '12.2' ? this.share() : this.step(1));
     this.el.watch.onclick = () => track('watch-real-play'); on(window, 'keyup', (e) => { if (e.key === 'PrintScreen') track('screenshot', this.key); }); // the only screenshot a web page can notice
     on(window, 'keydown', (e) => {
       if (this.sheet || e.metaKey || e.ctrlKey || e.altKey) return; if (e.key === ' ' && e.target.closest?.('button')) return;
@@ -45,7 +56,7 @@ export class Story {
     });
     let from = null; on(story, 'pointerdown', (e) => { from = e.isPrimary ? [e.clientX, e.clientY] : null; }); on(story, 'pointercancel', () => { from = null; });
     on(story, 'pointerup', (e) => {
-      if (!from) return; const dx = e.clientX - from[0], dy = e.clientY - from[1]; from = null; const act = document.elementsFromPoint(e.clientX, e.clientY).find((n) => n.dataset?.action); if (e.target.closest('button, a')) return; const far = Math.max(Math.abs(dx), Math.abs(dy));
+      if (!e.target.closest('button, a')) this.full(); if (!from) return; const dx = e.clientX - from[0], dy = e.clientY - from[1]; from = null; const act = document.elementsFromPoint(e.clientX, e.clientY).find((n) => n.dataset?.action); if (e.target.closest('button, a')) return; const far = Math.max(Math.abs(dx), Math.abs(dy));
       if (far > 36) { this.step((Math.abs(dy) > Math.abs(dx) ? dy : dx) < 0 ? 1 : -1); return; } if (far > 12) return; if (act) { this.share(); return; }
       const r = this.el.frame.getBoundingClientRect(); this.step(e.clientX - r.left < r.width * 0.28 ? -1 : 1);
     });
@@ -53,7 +64,7 @@ export class Story {
       e.preventDefault(); const now = performance.now(); if (now - seen > 180) sum = 0; const quiet = now - seen > 120; seen = now; if (now < lock && !quiet) return; if (now < lock - 400) return; const side = Math.abs(e.deltaX) > Math.abs(e.deltaY); sum += side ? e.deltaX : e.deltaY; if (Math.abs(sum) < 40) return; const way = sum > 0 ? 1 : -1; sum = 0; lock = now + 900; this.step(way);
     }, { passive: false });
   }
-  destroy() { stopMusic(); this.sheet?.(); this.offs.forEach((f) => f()); this.token++; this.now?.scene.stop(); this.root.innerHTML = ''; }
+  destroy() { this.gone = true; this.lock?.release().catch(() => {}); if (this.asked && document.fullscreenElement) document.exitFullscreen().catch(() => {}); stopMusic(); this.sheet?.(); this.offs.forEach((f) => f()); this.token++; this.now?.scene.stop(); this.root.innerHTML = ''; }
 
   step(way) { // through every slide in order
     const d = this.d + way; if (this.groups[this.g][d]) return this.go(this.g, d); const g = this.g + way; if (!this.groups[g]) return this.nudge(way); return this.go(g, way > 0 ? 0 : this.groups[g].length - 1);

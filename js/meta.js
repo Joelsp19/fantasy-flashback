@@ -6,7 +6,7 @@ export const META = {
   '2.1': { act: 'start', theme: 'dark', name: 'Hey, manager' },
   '3.1': { act: 'season', theme: 'light', name: 'Two wins short' },
   '5.4': { act: 'season', theme: 'light', label: 'The season', name: 'Playoff odds, week by week' },
-  'range': { act: 'season', theme: 'light', label: 'The season', name: 'Your scoring range' },
+  '5.6': { act: 'season', theme: 'light', label: 'The season', name: 'Your scoring range' },
   'weeks': { act: 'season', theme: 'split', label: 'The season', name: 'Best week, worst week' },
   'i-draft': { act: 'draft', theme: 'dark', label: 'The draft', intro: true, name: 'Where it all started' },
   '7.1': { act: 'draft', theme: 'dark', label: 'The draft', name: 'Boom or bust' },

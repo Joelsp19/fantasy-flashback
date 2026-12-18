@@ -49,7 +49,7 @@ export class Deck {
         gone.k = prev ? await this.rest(prev) : []; delete gone.f; const sw = raw.sw || 1; if (!gone.a?.OPACITY && !gone.a?.TRANSLATION_X && !gone.a?.TRANSLATION_Y) gone.a = { ...gone.a, OPACITY: [[0, 1, 0], [sw * 0.4, 1, 0], [sw, 0, 3]] };
         if (key === '11.1' && prev === 'i-multi') { const ball = find(gone, 'football'); if (ball) ball.a = { ...ball.a, OPACITY: [[0, 1, 0], [0.3, 1, 0], [0.301, 0, 4]] }; } // it flies on into the new slide
         if (key === '10.2') { const ball = find(gone, 'trophy-football'); if (ball) ball.o = 0; } // the one that hops off is drawn by the new slide
-        if (key === 'range') { // the sun or moon is taken over by the one that turns into the ruler
+        if (key === '5.6') { // the sun or moon is taken over by the one that turns into the ruler
           const moon = find(gone, 'Moon'), disc = find(gone, 'Sun disc'), rays = find(gone, 'Sun rays'); for (const n of [moon, disc]) if (n && n.o !== 0) n.a = { ...n.a, OPACITY: [[0, 1, 0], [0.35, 1, 0], [0.351, 0, 4]] }; if (rays && rays.o !== 0) rays.a = { ...rays.a, OPACITY: [[0, 1, 0], [0.35, 0, 0]] };
         }
       }

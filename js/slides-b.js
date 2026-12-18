@@ -127,7 +127,7 @@ const ODDS = { id: '5.4', when: (F) => !!F.turn && F.reg.length >= 5, bind(S, F)
   S.text('Title', made ? (Math.min(...V.slice(1)) > 60 ? 'Never in doubt' : 'The long climb') : out ? (peak > 45 ? 'The long goodbye' : 'It was the hope') : 'Still in play');
   S.in('Joke', (J) => J.text('Text', made ? (lock < N ? `Locked in by week ${Math.max(1, lock)}.` : 'It took until the last week.') : out ? (alive ? `The dream lasted ${word(alive).toLowerCase()} week${alive === 1 ? '' : 's'}.` : 'Over before it started.') : `Right now: ${pct(fin)}.`));
   if (!down && S.one('Moon')) { // it got better: the moon moves off and the sun comes out
-    const on = (n, a) => { if (n) n.a = { ...n.a, ...a }; }; on(S.one('Moon'), { TRANSLATION_X: [[0, 0, 0], [1.6, 0, 0], [6.2, 290, 3]] }); on(S.one('Sun rays'), { OPACITY: [[0, 0, 0], [3.2, 0, 0], [5.6, 1, 3]] }); on(S.one('Sun disc'), { OPACITY: [[0, 1, 0]] }); on(S.one('Stars'), { OPACITY: [[0, 1, 0], [3, 1, 0], [6.2, 0.1, 3]] });
+    const on = (n, a) => { if (n) n.a = { ...n.a, ...a }; }; on(S.one('Moon'), { TRANSLATION_X: [[0, 0, 0], [1.6, 0, 0], [6.2, 380, 3]] }); on(S.one('Sun rays'), { OPACITY: [[0, 0, 0], [3.2, 0, 0], [5.6, 1, 3]] }); on(S.one('Sun disc'), { OPACITY: [[0, 1, 0]] }); on(S.one('Stars'), { OPACITY: [[0, 1, 0], [3, 1, 0], [6.2, 0.1, 3]] });
   }
   const sc = S.all('Scale'); [top, top / 2, 0].forEach((v, i) => sc[i] && S.text(sc[i], `${v}%`, { max: 34 }));
   const C = S.one('Chart'); if (!C) return;
@@ -169,7 +169,8 @@ const TRADE = { id: '5.5', when: (F) => !!F.deal, bind(S, F) {
 } };
 
 // ------------------------------------------------------------------ scoring range
-const RANGE = { id: '5.6', bind(S, F) {
+const RANGE = { id: '5.6', when: (F) => F.tws.length >= 2, bind(S, F) {
+  const sun = S.one('Sun to ruler'); if (sun) sun.a = { ...sun.a, OPACITY: [[0, 0, 0], [0.35, 1, 0], [2.15, 0, 4]] }; // takes over from the sun or moon on the slide before
   const { T, M } = F; const k = 346 / Math.max(T.ceiling * 1.14, 1); const two = (re, a, v) => S.all(re).filter((n) => n.T).forEach((n) => setRuns(n, [`${a}\n`, f1(v)])); two(/^Floor [\d.]/, 'Floor', T.floor); two(/^Avg/, 'Avg', T.mean); two(/^Ceiling [\d.]/, 'Ceiling', T.ceiling);
   for (const b of S.all('Text')) { if (b.t !== 'FRAME' || !b.b) continue; if (b.b[3] === 26 && b.b[2] > 40) { b.b[0] = T.floor * k; barWidth(b, (T.ceiling - T.floor) * k); } else if (b.b[3] === 38) b.b[0] = T.mean * k - 2; }
   const score = Math.max(0, Math.round(100 - T.cv * 200)); const cr = F.rank((t) => -t.cv); S.text(/^\d+$/, score, { max: 120 }); S.text(/most consistent$/, cr === 1 ? 'Most consistent' : cr === M.n ? 'Least consistent' : `${ord(cr)} most consistent`);

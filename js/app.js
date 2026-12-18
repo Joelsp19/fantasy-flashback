@@ -121,6 +121,7 @@ function showPicker() {
       <a href="#" class="back">← Change league</a>
       <h1>${esc(M.league.name)}</h1>
       <p>${M.season}${M.isCurrent ? `, through week ${M.weeks[M.weeks.length - 1]}` : ''}. Which one is you?</p>
+      ${/iPhone/.test(navigator.userAgent) && !navigator.standalone ? '<p class="fine">For full screen, tap Share in your browser, then Add to Home Screen.</p>' : ''}
       <div class="list">${sorted.map(r => {
         const t = M.teams[r]; const R = all[r].record;
         return `<a class="team" href="#/league/${currentLeague}/team/${r}">

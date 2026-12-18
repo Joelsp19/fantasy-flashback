@@ -51,6 +51,12 @@ Navigation: the story runs in order, one slide at a time. Tap, swipe left or up,
 | `data/injuries/<season>.json` | IR lists, injury reports and games left early, from nflverse |
 | `tools/build-plays.py` | Rebuilds the plays and injuries files |
 
+## On a phone
+
+Slides are drawn at 390 by 844 and scaled to fit. Whatever touches an edge of a slide runs on past it (`--bx` and
+`--by`, set in `js/story.js`), so no strips show in a phone browser. On Android the first tap hides the browser's bars.
+iPhones don't allow that, so `manifest.webmanifest` lets the site open full screen from the home screen.
+
 ## Music
 
 Each part of the story has its own looping piece, listed at the top of `js/sound.js`. All are by Kevin MacLeod

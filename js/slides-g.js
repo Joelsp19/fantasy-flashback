@@ -65,33 +65,6 @@ function shareRow(s, light, t) {
 const poss = (s) => `${s}${/s$/i.test(s) ? '’' : '’s'}`;
 const far = (x) => (Math.round(x) ? f0(x) : f1(x));
 
-// ------------------------------------------------------------------ scoring range
-const RANGE = { id: 'range', when: (F) => F.tws.length >= 2, make(F, prev) {
-  const pts = F.tws.map((t) => t.pts); const lo = Math.min(...pts), hi = Math.max(...pts), avg = sum(pts) / pts.length; const at = hi > lo ? (avg - lo) / (hi - lo) : 0.5; const ax = 22 + 346 * at; const half = (v) => widest(f1(v), SH, 26); const lx = Math.min(356 - half(hi) - half(avg) / 2, Math.max(34 + half(lo) + half(avg) / 2, ax));
-  const proj = F.tws.filter((t) => t.projected > 0); const has = proj.length >= F.tws.length / 2; const line = (t) => (has ? t.projected || 0 : t.median || 0); const beat = (t) => t.pts > line(t); const pool = has ? proj : F.tws; const over = pool.filter(beat).length, of = pool.length; const share = over / of;
-  const ruler = art(F, 'ruler'); ruler.b = [0, -52, ruler.b[2], ruler.b[3]];
-  const k = [ruler, rect('Seam', 0, 239, 390, 4, RUST), tx('Your scoring range', 195, 240, 33.4, PAPER, { f: SH, max: 346, e: shade(INK), a: slam(1.6) }),
-    rect('Track', 22, 308, 346, 22, INK, { r: 11, a: fade(1.9, 0.15) }), rect('Range', 22, 308, 346, 22, YEL, { r: 11, a: growX(2, 346, 0.7) }), rect('Average', ax - 3, 300, 6, 38, PAPER, { r: 3, a: pop(2.45) }),
-    tx(f1(lo), 22, 344, 26, PAPER, { f: SH, h: 'L', a: rise(2) }), tx('WORST WEEK', 22, 378, 11, PAPER, { h: 'L', a: rise(2.1) }), tx(f1(avg), lx, 344, 26, PAPER, { f: SH, a: rise(2.4) }), tx('AVERAGE', lx, 378, 11, PAPER, { a: rise(2.5) }), tx(f1(hi), 368, 344, 26, PAPER, { f: SH, h: 'R', a: rise(2.75) }), tx('BEST WEEK', 368, 378, 11, PAPER, { h: 'R', a: rise(2.85) }),
-    rect('Chart', 14, 402, 362, 262, INK, { r: 12, a: rise(3.1) }), tx(has ? 'PROJECTED VS. WHAT YOU GOT' : 'YOU VS. A TYPICAL TEAM', 30, 418, 14, PAPER, { h: 'L', max: 330, a: fade(3.35) })];
-  [[10, YEL, 'Beat it'], [10, RED, 'Missed'], [14, PAPER, has ? 'Projected' : 'Typical team']].forEach(([w, c, s], i) => { const x = 30 + 76 * i; k.push(rect('Key', x, i < 2 ? 445 : 448, w, i < 2 ? 10 : 3, c, { r: i < 2 ? 2 : 1, a: fade(3.35) }), tx(s, x + w + 5, 442, 12, PAPER, { h: 'L', a: fade(3.35) })); });
-  const n = F.tws.length, gap = Math.min(40, 334 / n), w = Math.min(22, gap * 0.71), x0 = 195 - (gap * n) / 2, step = Math.min(0.08, 1.3 / n); const s = 166 / Math.max(1, ...F.tws.flatMap((t) => [t.pts, line(t)]));
-  F.tws.forEach((t, i) => {
-    const cx = x0 + gap * (i + 0.5), h = Math.max(2, t.pts * s); k.push(rect(`Week ${t.week}`, cx - w / 2, 636 - h, w, h, beat(t) ? YEL : RED, { r: Math.min(3, h / 2), a: growY(4.1 + step * i, h) }));
-    if (line(t) > 0) k.push(rect('Line', cx - w / 2 - 2, 634.5 - line(t) * s, w + 4, 3, PAPER, { r: 1, a: fade(3.5 + 0.03 * i, 0.15) })); k.push(tx(t.week, cx, 641, 10, PAPER, { a: fade(3.4, 0.15) }));
-  });
-  // the verdict types itself
-  const say = share >= 0.7 ? 'You kept overdelivering.' : share >= 0.55 ? 'You usually delivered.' : share > 0.45 ? 'You were a coin flip.' : share > 0.25 ? 'You kept underperforming.' : 'You rarely showed up.'; const z = Math.min(21.8, (21.8 * 322) / widest(say, SH, 21.8)); const T0 = 6, per = 0.055, end = T0 + per * say.length; const wide = (j) => widest(say.slice(0, j), SH, z);
-  k.push(rect('Card', 14, 680, 362, 92, PAPER, { r: 12, a: rise(5.7) }));
-  for (let j = 1; j < say.length; j++) { const a = T0 + per * (j - 1); k.push(tx(say.slice(0, j), 30, 692, z, INK, { f: SH, h: 'L', name: `Typed ${j}`, a: { OPACITY: [[0, 0, 0], [a, 0, 0], [a + 0.001, 1, 4], [a + per, 1, 0], [a + per + 0.001, 0, 4]] } })); }
-  k.push(tx(say, 30, 692, z, INK, { f: SH, h: 'L', a: { OPACITY: [[0, 0, 0], [end - per, 0, 0], [end - per + 0.001, 1, 4]] } }), rect('Cursor', 34, 695, 3, 28, RED, { a: { OPACITY: [[0, 0, 0], [5.9, 0, 0], [5.901, 1, 4], [end + 0.4, 1, 0], [end + 0.401, 0, 4], [end + 0.8, 0, 0], [end + 0.801, 1, 4], [end + 1.2, 1, 0], [end + 1.201, 0, 4]], TRANSLATION_X: [[0, 0, 4], [T0 - 0.001, 0, 4], ...Array.from({ length: say.length }, (_, j) => [T0 + per * j, wide(j + 1), 4])] } }));
-  k.push(tx(`BEAT ${has ? 'YOUR PROJECTION' : 'THE TYPICAL TEAM'} IN ${over} OF ${of} WEEKS`, 30, 737, 13, RUST, { h: 'L', max: 330, a: rise(end + 0.3) }));
-  // the sun spins and stretches into the ruler while the whole view moves up
-  const PAN = [0.6, 0, 0.2, 1]; const sun = art(F, 'sunRuler'); sun.a.TRANSLATION_Y = sun.a.TRANSLATION_Y.map((q, i, a) => (i === a.length - 1 ? [q[0], -52, q[2]] : q)); sun.a.OPACITY = [[0, 0, 0], [0.35, 1, 0], ...sun.a.OPACITY.filter((q) => q[0] > 0.35)];
-  const bar = ruler.k.find((n) => n.a); bar.a = { OPACITY: [[0, 0, 0], [2.149, 0, 0], [2.15, 1, 4]] }; const tip = bar.k[0].k[bar.k[0].k.length - 1]; tip.a = { OPACITY: on(2.15), TRANSLATION_Y: [[0, -70, 0], [2.15, -70, 0], [2.45, 0, 1], [2.56, -9, 2], [2.68, 0, 1]] };
-  return scene(RUST, k, end + 1.9, { enter: { TRANSLATION_Y: [[0, -846, 0], [0.45, -846, 0], [1.25, 0, PAN]] }, gone: { TRANSLATION_Y: [[0, 0, 0], [0.45, 0, 0], [1.25, 846, PAN]] }, after: [sun] });
-} };
-
 // ------------------------------------------------------------------ best week, worst week
 const played = (F) => F.tws.filter((t) => t.pts > 0 && t.starters.length);
 const WEEKS = { id: 'weeks', when: (F) => played(F).length >= 2, make(F) {
@@ -224,7 +197,7 @@ function awards(F) {
 const CARDS = [[YEL, INK, INK], [RED, PAPER, INK], [INK, PAPER, YEL], [GREEN, PAPER, YEL], [RUST, PAPER, YEL]];
 const SUPER = { id: 'superlatives', when: (F) => awards(F).length >= 3, make(F) {
   const a = awards(F); const y0 = 122 + (5 - a.length) * 48; const k = [tx('Superlatives', 195, 42, 46, INK, { f: SH, max: 346, e: shade(RED), a: slam(1.15) })];
-  a.forEach((w, i) => { const [bg, ink, lab] = CARDS[i], t = 1.6 + 0.75 * i, dx = i % 2 ? 420 : -420; const why = typeof w.why === 'function' ? w.why(F) : w.why; k.push(box('Award card', 18, y0 + 130 * i, 354, 120, bg, [crest('Team', 16, 22, 76, w.r, F, edge(bg === YEL ? INK : PAPER, 3), pop(t + 0.3)), tx(w.name, 106, 18, 14, lab, { h: 'L', a: rise(t + 0.35) }), tx(w.r === F.rid ? 'You!' : F.tn(w.r), 106, 33, 27, ink, { f: SH, h: 'L', max: 236, a: slam(t + 0.45) }), tx(why, 106, 80, 15, ink, { h: 'L', max: 236, a: rise(t + 0.6) })], { r: 12, s: edge(INK, 3), a: { TRANSLATION_X: [[0, dx, 0], [t, dx, 0], [t + 0.4, 0, 2]], ROTATION: [[0, -dx / 42, 0], [t, -dx / 42, 0], [t + 0.4, 0, 2]] } })); });
+  a.forEach((w, i) => { const [bg, ink, lab] = CARDS[i], t = 1.6 + 0.75 * i, dx = i % 2 ? 500 : -500; const why = typeof w.why === 'function' ? w.why(F) : w.why; k.push(box('Award card', 18, y0 + 130 * i, 354, 120, bg, [crest('Team', 16, 22, 76, w.r, F, edge(bg === YEL ? INK : PAPER, 3), pop(t + 0.3)), tx(w.name, 106, 18, 14, lab, { h: 'L', a: rise(t + 0.35) }), tx(w.r === F.rid ? 'You!' : F.tn(w.r), 106, 33, 27, ink, { f: SH, h: 'L', max: 236, a: slam(t + 0.45) }), tx(why, 106, 80, 15, ink, { h: 'L', max: 236, a: rise(t + 0.6) })], { r: 12, s: edge(INK, 3), a: { TRANSLATION_X: [[0, dx, 0], [t, dx, 0], [t + 0.4, 0, 2]], ROTATION: [[0, -dx / 42, 0], [t, -dx / 42, 0], [t + 0.4, 0, 2]] } })); });
   return scene(PAPER, k, 3 + 0.75 * a.length, { enter: null, gone: FALL(11), under: true });
 } };
 
@@ -291,4 +264,4 @@ const I_DRAFT = { id: 'i-draft', when: (F) => picks(F) && !!draftDay(F), bind(S,
 const I_WAIVER = { id: 'i-waiver', bind(S, F) { const n = F.T.moves; S.text('Sub', n ? `${n} ROSTER MOVE${n === 1 ? '' : 'S'} LATER…` : 'YOU MOSTLY WATCHED.', { max: 350 }); } };
 const plain = (id, when) => ({ id, when, bind() {} });
 
-export default [RANGE, WEEKS, BEST, WORST, TRADES, HOME, STAND, SOURCES, SUPER, FRONT, FCARD, BOARD].map((d) => ({ ...d, drawn: true })).concat([I_DRAFT, I_WAIVER, plain('i-trade', (F) => F.L.trades?.length > 0), plain('i-facts'), plain('i-awards'), plain('i-multi')]);
+export default [WEEKS, BEST, WORST, TRADES, HOME, STAND, SOURCES, SUPER, FRONT, FCARD, BOARD].map((d) => ({ ...d, drawn: true })).concat([I_DRAFT, I_WAIVER, plain('i-trade', (F) => F.L.trades?.length > 0), plain('i-facts'), plain('i-awards'), plain('i-multi')]);

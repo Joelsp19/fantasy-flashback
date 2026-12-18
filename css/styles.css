@@ -7,11 +7,11 @@ a { color: inherit; }
 :focus-visible { outline: 3px solid var(--highlight); outline-offset: 3px; }
 
 /* ---------- story ---------- */
-.story { position: fixed; inset: 0; overflow: hidden; background: var(--primary); transition: background-color .45s ease; touch-action: none; user-select: none; -webkit-user-select: none; cursor: default; }
+.story { position: fixed; inset: 0; overflow: hidden; background: var(--primary); transition: background-color .45s ease; touch-action: none; --safe-top: env(safe-area-inset-top, 0px); --safe-bottom: env(safe-area-inset-bottom, 0px); user-select: none; -webkit-user-select: none; cursor: default; }
 .frame { position: absolute; left: 0; top: 0; width: 390px; height: 844px; transform-origin: 0 0; }
 .stage, .stage .scene { position: absolute; left: 0; top: 0; width: 390px; height: 844px; }
 .n { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; }
-.scene { contain: layout paint; backface-visibility: hidden; }
+.scene { contain: layout; backface-visibility: hidden; }
 .n img { display: none; }
 
 .chrome { position: absolute; inset: 0; z-index: 5; pointer-events: none; color: var(--paper); transition: color .3s; }
@@ -20,10 +20,10 @@ a { color: inherit; }
 .progress i { flex: 1; height: 3px; border-radius: 2px; background: currentColor; opacity: .3; transition: opacity .3s; }
 .progress i.on { opacity: 1; }
 .chapter { position: absolute; left: 14px; top: 24px; font-size: 10px; letter-spacing: .02em; text-transform: uppercase; white-space: nowrap; }
-.close { position: absolute; right: 5px; top: 19px; width: 44px; height: 44px; padding: 14px; background: none; border: 0; pointer-events: auto; cursor: pointer; opacity: .85; }
+.close { position: absolute; right: 5px; top: 8px; width: 44px; height: 44px; padding: 14px; background: none; border: 0; pointer-events: auto; cursor: pointer; opacity: .85; }
 .close svg { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
-.send { position: absolute; right: 43px; top: 19px; width: 40px; height: 44px; padding: 13px 11px; background: none; border: 0; pointer-events: auto; cursor: pointer; opacity: .85; }
-.sound { position: absolute; right: 81px; top: 19px; width: 40px; height: 44px; padding: 13px 11px; background: none; border: 0; pointer-events: auto; cursor: pointer; opacity: .85; }
+.send { position: absolute; right: 43px; top: 8px; width: 40px; height: 44px; padding: 13px 11px; background: none; border: 0; pointer-events: auto; cursor: pointer; opacity: .85; }
+.sound { position: absolute; right: 81px; top: 8px; width: 40px; height: 44px; padding: 13px 11px; background: none; border: 0; pointer-events: auto; cursor: pointer; opacity: .85; }
 .sound svg { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .sound .cross, .sound.off .waves { display: none; }
 .sound.off .cross { display: inline; }
