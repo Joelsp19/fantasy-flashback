@@ -128,6 +128,7 @@ export function draw(n, anims, parentGroup = null) {
       const cm = grp ? mul(inv(grp), matOf(c)) : matOf(c); const mw = c.b[2]; const mh = c.b[3];
       const box = document.createElement('div'); box.className = 'n'; box.style.cssText = `width:${px(mw)};height:${px(mh)};transform:translate(${px(cm[4])},${px(cm[5])});overflow:hidden;border-radius:${c.t === 'ELLIPSE' ? '50%' : px(c.r || 0)}`;
       const cut = (c.f || []).find((f) => f?.url); if (cut) { const v = `url("${cut.url}") center / ${cut.size || 'cover'} no-repeat`; box.style.webkitMask = v; box.style.mask = v; } // a photo's outline
+      const fade = (c.f || []).find((f) => f?.g); if (fade) { const [x, y] = fade.x[0]; const v = `linear-gradient(${Math.round((Math.atan2(x, -y) * 180) / Math.PI)}deg, ${fade.s.map(([p, , a]) => `rgba(0,0,0,${a}) ${p * 100}%`).join(',')})`; box.style.webkitMask = v; box.style.mask = v; } // fades out
       const un = document.createElement('div'); un.className = 'n'; un.style.transform = `translate(${px(-cm[4])},${px(-cm[5])})`; box.append(un); el.append(box); host = un; continue;
     }
     host.append(draw(c, anims, grp));
